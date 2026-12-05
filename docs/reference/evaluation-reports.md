@@ -15,7 +15,7 @@ skillfit report ocr-workspace /path/to/archived-run /path/to/another-run
 skillfit report ocr-workspace /path/to/archived-run --json
 ```
 
-Pass one or more individual run directories in the OCR v1.14.4 Codex workspace
+Starting with npm 0.16.3, pass one or more individual run directories in the OCR v1.14.4 Codex workspace
 archive layout. Each directory contains `raw.jsonl`, `verifier.txt`, `seed.json`,
 `seed.policy.json`, `.codex/review-policy.json`, and `project/` with its Git history
 and `.scratch/ocr-gate/` evidence. The report links to the retained files and, for
@@ -73,7 +73,7 @@ adoption policies and existing saved bytes are unchanged.
 
 ## Workflow acceptance
 
-Unpublished source supports a separate workflow section for paired command tasks
+Starting with npm 0.16.3, paired reports support a separate workflow section for command tasks
 that declare `workflow` in their bench. The offline plan shows each selected
 scenario's question, expected outcome, declared tool version, and evidence paths.
 `plan.evaluation.workflow` records capture availability. Its supported live
