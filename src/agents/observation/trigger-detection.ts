@@ -19,23 +19,75 @@ function normalizedPath(path: string): string {
   return posix.normalize(path.replace(/\\+/g, "/"));
 }
 
+interface ReadCommand {
+  paths: string[];
+  chained: boolean;
+}
+
+/** Split only top-level POSIX &&. Quoted text stays in its original argument. */
+function splitAndChain(command: string, windowsShell: boolean): string[] | null {
+  if (!command.includes("&")) return [command];
+  // Escaped ampersands and backslashes can change the syntax after a wrapper unquotes them.
+  if (!command.includes("&&") || /\\[\\&]/.test(command)) return null;
+  const parts: string[] = [];
+  let quote: "'" | '"' | null = null;
+  let start = 0;
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i];
+    const next = command[i + 1];
+    if (
+      char === "\\" &&
+      quote !== "'" &&
+      next !== undefined &&
+      (next === quote || (!quote && /[\s'"]/.test(next)))
+    ) {
+      i++;
+    } else if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === "'" || char === '"') quote = char;
+    else if (char === "&") {
+      if (windowsShell || next !== "&") return null;
+      parts.push(command.slice(start, i));
+      start = i + 2;
+      i++;
+    }
+  }
+  parts.push(command.slice(start));
+  return !quote && parts.every((part) => part.trim()) ? parts : null;
+}
+
 /** Deliberately recognize only literal read commands, never evaluate shell text. */
 function readPaths(
   command: string,
   depth = 0,
   windowsShell = process.platform === "win32",
-): string[] | null {
-  if (depth > 2 || /[;&|<>$`\r\n]/.test(command)) return null;
-  if (command.trimStart().startsWith("#")) return [];
+): ReadCommand | null {
+  if (depth > 2 || /[;|<>$`\r\n\0]/.test(command)) return null;
+  if (command.trimStart().startsWith("#")) return { paths: [], chained: false };
   if (command.includes("#")) return null;
+  const parts = splitAndChain(command, windowsShell);
+  if (!parts) return null;
+  const paths: string[] = [];
+  let chained = parts.length > 1;
+  for (const part of parts) {
+    const read = readCommand(part, depth, windowsShell);
+    if (!read) return null;
+    chained ||= read.chained;
+    for (const path of read.paths) paths.push(path);
+  }
+  return { paths, chained };
+}
+
+function readCommand(command: string, depth: number, windowsShell: boolean): ReadCommand | null {
   let args: string[];
   try {
     args = parseCommand(command);
   } catch {
     return null;
   }
-  const executable = args
-    .shift()!
+  const executablePath = args.shift()!;
+  if (!windowsShell && executablePath.includes("\\")) return null;
+  const executable = executablePath
     .replaceAll("\\", "/")
     .split("/")
     .at(-1)!
@@ -46,8 +98,14 @@ function readPaths(
       ? readPaths(args[1]!, depth + 1, ["powershell", "pwsh"].includes(executable))
       : null;
   }
-  if (executable === "type" && !windowsShell) return [];
-  if (["echo", "printf", "write-output", "rg", "grep"].includes(executable)) return [];
+  if (
+    (executable === "type" && !windowsShell) ||
+    ["echo", "printf", "write-output", "rg", "grep", "pwd", "true", "false"].includes(executable) ||
+    (executable === "git" &&
+      args[0] === "status" &&
+      args.slice(1).every((arg) => arg === "--short" || arg === "-s"))
+  )
+    return { paths: [], chained: false };
   if (executable === "sed") {
     if (args[0] !== "-n" || !/^\d+(,\d+)?p$/.test(args[1] ?? "")) return null;
     args = args.slice(2);
@@ -74,7 +132,7 @@ function readPaths(
         !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(arg) &&
         !(!windowsShell && ["cat", "sed"].includes(executable) && arg.includes("\\")),
     )
-    ? args
+    ? { paths: args, chained: false }
     : null;
 }
 
@@ -84,7 +142,16 @@ export function observesSkillRead(
   workdir: string,
 ): string | false | null {
   const reads = readPaths(command);
-  if (reads === null || !paths.length) return null;
+  return reads ? matchingRead(reads.paths, paths, workdir) : null;
+}
+
+function matchingRead(
+  reads: readonly string[],
+  paths: readonly string[],
+  workdir: string,
+): string | false | null {
+  if (!paths.length) return null;
+  if (!reads.length) return false;
   const resolve = (path: string, root = workdir) =>
     normalizedPath(/^(?:\/|[A-Za-z]:[\\/])/.test(path) ? path : `${root}/${path}`);
   const roots = [workdir];
@@ -114,6 +181,7 @@ export class TriggerObserver {
   private invalid = false;
   private terminal = false;
   private started = false;
+  private pendingCommands = new Map<string, string>();
   private matched: string | null = null;
   private lines: number[] = [];
   constructor(private readonly options: DetectionOptions) {
@@ -242,7 +310,29 @@ export class TriggerObserver {
         this.malformed();
         return;
       }
-      const read = observesSkillRead(item.command, this.options.skillPaths, this.options.workdir);
+      if (row.type === "item.started") {
+        if (typeof item.id === "string") this.pendingCommands.set(item.id, item.command);
+        else this.malformed();
+        return;
+      }
+      if (typeof item.id === "string") {
+        const startedCommand = this.pendingCommands.get(item.id);
+        this.pendingCommands.delete(item.id);
+        if (startedCommand !== undefined && startedCommand !== item.command) {
+          this.malformed();
+          return;
+        }
+      }
+      const command = readPaths(item.command);
+      if (
+        !command ||
+        (command.chained &&
+          (item.exit_code !== 0 || (item.status !== undefined && item.status !== "completed")))
+      ) {
+        this.malformed();
+        return;
+      }
+      const read = matchingRead(command.paths, this.options.skillPaths, this.options.workdir);
       if (read === null) this.malformed();
       else if (read !== false) {
         this.matched ??= this.options.identities[0] ?? null;
@@ -257,6 +347,7 @@ export class TriggerObserver {
       !!this.shape &&
       (this.shape === "flat-tool-call" || this.started) &&
       this.terminal &&
+      this.pendingCommands.size === 0 &&
       !this.invalid;
     return {
       status: this.matched ? "observed" : complete ? "not-observed" : "unknown",

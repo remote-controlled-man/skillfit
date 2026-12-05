@@ -498,7 +498,12 @@ test("Codex factory uses registered project paths and retains final input, cache
     { type: "turn.started" },
     {
       type: "item.completed",
-      item: { type: "command_execution", command: "cat .agents/skills/review/SKILL.md" },
+      item: {
+        type: "command_execution",
+        command: "/bin/zsh -lc 'pwd && cat .agents/skills/review/SKILL.md'",
+        status: "completed",
+        exit_code: 0,
+      },
     },
     { type: "item.completed", item: { type: "agent_message", text: "done" } },
     {

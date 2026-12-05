@@ -215,6 +215,87 @@ test("Codex path mentions, searches, different directories and suffix collisions
   }
 });
 
+test("Codex recognizes literal reads in a successful POSIX && chain", () => {
+  const skill = ".agents/skills/review/SKILL.md";
+  function completed(command: string) {
+    return {
+      type: "item.completed",
+      item: { type: "command_execution", command, exit_code: 0, status: "completed" },
+    };
+  }
+  for (const command of [
+    "/bin/zsh -lc 'cat AGENTS.md && cat .agents/skills/review/SKILL.md && git status --short'",
+    "/bin/zsh -lc \"pwd&&sed -n '1,200p' .agents/skills/review/SKILL.md\"",
+  ]) {
+    assert.deepEqual(
+      observe("codex-items", [completed(command), { type: "turn.completed" }]),
+      { status: "observed", complete: true, matchedIdentity: "review", eventLines: [2] },
+      command,
+    );
+  }
+  for (const command of [
+    "/bin/zsh -lc 'cat AGENTS.md && git status --short'",
+    `/bin/zsh -lc "echo 'pwd && cat ${skill}' && cat README.md"`,
+    `/bin/zsh -lc "echo 'pwd && cat ${skill}'"`,
+  ]) {
+    assert.equal(
+      observe("codex-items", [completed(command), { type: "turn.completed" }]).status,
+      "not-observed",
+      command,
+    );
+  }
+});
+
+test("Codex requires complete successful command evidence for && and leaves ambiguous syntax unknown", () => {
+  const skill = ".agents/skills/review/SKILL.md";
+  const item = {
+    id: "read",
+    type: "command_execution",
+    command: `sh -c 'cat README.md && cat ${skill}'`,
+  };
+  const started = { type: "item.started", item };
+  const terminal = { type: "turn.completed" };
+  const completed = {
+    type: "item.completed",
+    item: { ...item, status: "completed", exit_code: 0 },
+  };
+  for (const events of [
+    [started, terminal],
+    [started, { type: "item.completed", item }, terminal],
+    [
+      started,
+      { type: "item.completed", item: { ...item, status: "failed", exit_code: 1 } },
+      terminal,
+    ],
+    [{ ...started, item: { ...item, command: "cat README.md" } }, completed, terminal],
+  ]) {
+    assert.deepEqual(observe("codex-items", events), {
+      status: "unknown",
+      complete: false,
+      matchedIdentity: null,
+      eventLines: [],
+    });
+  }
+  assert.deepEqual(observe("codex-items", [started, completed]), {
+    status: "observed",
+    complete: false,
+    matchedIdentity: "review",
+    eventLines: [3],
+  });
+  for (const chain of [
+    `cd elsewhere && cat ${skill}`,
+    `cat README.md | head -1 && cat ${skill}`,
+    `echo sample \\&& cat ${skill}`,
+    `cat README.md &&& cat ${skill}`,
+    `&& cat ${skill}`,
+    `cat ${skill} &&`,
+    `echo "open && cat ${skill}`,
+  ]) {
+    const event = { ...completed, item: { ...completed.item, command: `sh -c '${chain}'` } };
+    assert.equal(observe("codex-items", [event, terminal]).status, "unknown", chain);
+  }
+});
+
 test("Shell expressions and unsupported reads stay unknown instead of being evaluated", () => {
   for (const command of [
     'cat "$SKILL/SKILL.md"',

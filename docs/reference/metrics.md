@@ -166,10 +166,12 @@ authentication have not been machine-verified. Codex observes a literal `SKILL.m
 - **Read-command scope**: Codex recognizes literal cat, numeric-range sed -n, Get-Content/Windows type and
   supported shell wrappers against registered paths in the disposable workdir (including its physical
   directory alias). Drive-qualified Windows paths may contain literal 8.3 names such as `RUNNER~1`;
-  home expansion remains unsupported. This is a read-command observation, not proof of successful loading or use. Echo,
-  comments and search mentions do not count as positive observations. Unsupported shell expressions,
-  expansions, parent traversal through potentially aliased directories, pipelines and ambiguous reads
-  remain unknown. Unknown coverage is not silently zero.
+  home expansion remains unsupported. With POSIX `&&` chains, each command must be recognized and
+  the completed command event must record exit code zero. Quoted `&&` stays inside its argument.
+  The metric records command evidence. Model loading and compliance require separate evidence.
+  Echo, comments and search mentions cannot establish a read. Unfinished commands, failed chains,
+  unsupported shell expressions, expansions, directory changes, parent traversal through potentially
+  aliased directories, pipelines and ambiguous reads remain unknown. Unknown coverage is not silently zero.
 - **Historical compatibility**: missing declarations display legacy/unversioned detection; saved
   counts are not redetected or pooled across protocols. Unsupported declaration versions fail.
   Legacy direct constructors may infer a recognized format, but do not claim a frozen v2 declaration
