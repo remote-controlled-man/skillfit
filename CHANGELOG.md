@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.16.3 — Detect chained Codex Skill reads and report OCR evidence (2026-12-06)
+
+- Observe literal Codex Skill reads in successful POSIX `&&` command chains.
+  Failed chains, unsupported shell syntax and missing completion evidence stay unknown.
+- Show workflow acceptance in evaluation previews and saved reports. The historical
+  OCR workspace report verifies retained review rounds and file coverage offline.
+- Start with the old-versus-new Skill revision comparison in the README.
+
 ## 0.16.2 — Explain Skill comparison outcomes and adoption (2026-11-27)
 
 - Paired reports lead with observed changes, runtime errors, and the adoption decision.
