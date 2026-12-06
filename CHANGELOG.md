@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.16.4 — Draft and replay a bench from OCR archives (2026-12-06)
+
+- Preview the prepared Git baseline, original prompt, untracked inputs, project rules
+  and previous review. Apply with a trusted OCR bench template to build a local draft.
+- Replay matching archives against the draft's task inputs. Read saved functional
+  results and verify the review evidence offline under each archive's recorded rules.
+
 ## 0.16.3 — Detect chained Codex Skill reads and report OCR evidence (2026-12-06)
 
 - Observe literal Codex Skill reads in successful POSIX `&&` command chains.
