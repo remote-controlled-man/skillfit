@@ -3,7 +3,13 @@ import { readOcrWorkspaceReport } from "../evaluation/records/ocr-workspace/inde
 import { escapeMarkdown, workflowCells } from "./workflow-report.js";
 
 export function runOcrWorkspaceReport(paths: string[], json: boolean): void {
-  const report = readOcrWorkspaceReport(paths);
+  printOcrWorkspaceReport(readOcrWorkspaceReport(paths), json);
+}
+
+export function printOcrWorkspaceReport(
+  report: ReturnType<typeof readOcrWorkspaceReport>,
+  json: boolean,
+): void {
   if (json) {
     console.log(JSON.stringify(report, null, 2));
     return;

@@ -337,6 +337,7 @@
       "role": "application",
       "files": [
         "bench/authoring.js",
+        "evaluation/records/ocr-workspace/draft.js",
         "evaluation/application/calibration.js",
         "evaluation/application/planning.js",
         "evaluation/application/preflight.js",
@@ -719,6 +720,7 @@
         "evaluation/execution/budget.js",
         "evaluation/execution/interrupted.js",
         "evaluation/records/manifest.js",
+        "evaluation/records/ocr-workspace/draft.js",
         "evaluation/records/ocr-workspace/index.js",
         "evaluation/records/single-arm-read.js",
         "evaluation/records/single-arm-replay.js",

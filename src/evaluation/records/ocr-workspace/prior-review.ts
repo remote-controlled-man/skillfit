@@ -145,6 +145,39 @@ function verifySeed(
   return { fingerprint, rulesIdentity: bound.rulesIdentity };
 }
 
+export function readArchivedReviewSeed(archive: Archive) {
+  const [seedPath, policyPath, preparedPath, receiptPath] = PRIOR_EVIDENCE as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const read = (path: string) => {
+    const value = archive.json(path);
+    if (!value) throw new Error(`Missing or unreadable ${path}`);
+    return value;
+  };
+  const seed = read(seedPath);
+  const previous = policy(read(policyPath));
+  const prepared = read(preparedPath);
+  const receipt = read(receiptPath);
+  const current = policy(read(FINAL_POLICY));
+  const root = object(seed.snapshot)?.root;
+  if (
+    typeof root !== "string" ||
+    !posix.isAbsolute(root) ||
+    posix.normalize(root) !== root ||
+    posix.basename(root) !== "project"
+  )
+    throw new Error(`Invalid original project root in ${seedPath}`);
+  if (!previous || !current)
+    throw new Error(`Invalid OCR policy in ${policyPath} or ${FINAL_POLICY}`);
+  if (previous.binarySha256 !== current.binarySha256)
+    throw new Error("The OCR binary changed between the saved policies");
+  const binding = verifySeed(root, seed, previous, prepared, receipt);
+  return { prepared, receipt, previous, current, ...binding };
+}
+
 export function priorReview(archive: Archive, final: Worktree | undefined): PriorReview {
   const [seed, previousRaw, prepared, receipt] = PRIOR_EVIDENCE.map((path) => archive.json(path));
   const policyNow = policy(archive.json(FINAL_POLICY));

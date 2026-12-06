@@ -54,6 +54,41 @@ semantic failure witness, rejects protected test/vendor modifications and does
 not accept a test merely being present but unregistered. Narrow a large project
 to a self-contained slice instead of installing its dependencies during grading.
 
+### Draft a bench from an OCR workspace archive
+
+For a supported [OCR workspace archive](../reference/evaluation-reports.md#historical-ocr-workspace-report),
+preview the inputs before writing a local draft:
+
+```bash
+node dist/cli.js bench import-ocr ./archived-run ./ocr-draft --dry-run
+node dist/cli.js bench import-ocr ./archived-run ./ocr-draft --template ./trusted-ocr-bench --yes
+node dist/cli.js bench replay-ocr ./ocr-draft ./archived-run ./reviewed-run --json
+```
+
+The preview reads `prompt.txt`, the Git tree at the prepared commit, the
+prepared file bodies, project `AGENTS.md`, and the bound prior-review evidence.
+It checks the prepared hashes and reports paths and digests without writing the
+output directory. An added file must be absent from the retained index. The
+format does not recover a separate pre-run index. The supported overlay contains
+ordinary UTF-8 additions and modifications. Missing or inconsistent evidence
+blocks the draft instead of substituting the final worktree.
+
+Applying needs an explicitly selected, trusted one-task OCR bench recipe with
+`project/AGENTS.md` and `.review/source.json` as workflow evidence paths. The
+recipe supplies `bin/`, `verifiers/`, `runtime/`, `data/reference/`,
+`data/executables.json` and the model settings in `data/origin.json`. Its
+launcher restores the new `data/origin.json` overlay after initializing the
+recovered Git base and rebinds the seed in a disposable trial. The importer
+copies the archived prompt bytes and reconstructs the fixture and origin data.
+The recipe still owns its task-specific functional checks and reference answer.
+Select a recipe that matches the task and validate it with `bench check`.
+
+`bench replay-ocr` verifies that each retained case matches the draft's task
+inputs and reports each archive under its own recorded rules. It reads the
+saved functional result and checks OCR evidence without executing the recipe
+or any archived command. Keep the draft and archive private. Use the generated
+bench with `eval --baseline-skill ... --dry-run` to review a comparison plan.
+
 ## Write and challenge the grader
 
 Choose `output` to grade the final `_output.md`, or `command` to grade edits on

@@ -23,7 +23,8 @@ import { runEvalCli } from "./eval-cli.js";
 import { readComponentJson } from "../shared/read-json.js";
 import { parseSpendingBudget } from "../evaluation/execution/budget.js";
 import { runEvalReport } from "./eval-report.js";
-import { runOcrWorkspaceReport } from "./ocr-workspace-report.js";
+import { printOcrWorkspaceReport, runOcrWorkspaceReport } from "./ocr-workspace-report.js";
+import { importOcrBench, replayOcrBench } from "../evaluation/records/ocr-workspace/draft.js";
 import { componentError, runEvalComponent } from "./eval-component.js";
 import { readEvaluationReport } from "./evaluation-report.js";
 import { runInstall, runMcpApply, runUninstall } from "../composition.js";
@@ -88,6 +89,50 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
+  if (command === "bench" && ["import-ocr", "replay-ocr"].includes(positionals[1] ?? "")) {
+    const [, action, first, ...others] = positionals;
+    const importing = action === "import-ocr";
+    const allowed = importing ? ["dry-run", "yes", "json", "template"] : ["json"];
+    for (const [flag, value] of Object.entries(values)) {
+      if (value !== false && value !== undefined && !allowed.includes(flag))
+        throw new Error(`--${flag} is unsupported by bench ${action}`);
+    }
+    if (!first || !others.length || (importing && others.length !== 1))
+      throw new Error(
+        importing
+          ? "Usage: skillfit bench import-ocr <run-dir> <new-bench> [--template <trusted-bench>] [--dry-run | --yes] [--json]"
+          : "Usage: skillfit bench replay-ocr <bench> <run-dir>... [--json]",
+      );
+    if (values.yes && values["dry-run"]) throw new Error("Choose --dry-run or --yes");
+    if (importing) {
+      const plan = importOcrBench(first, others[0]!, {
+        template: values.template,
+        apply: values.yes,
+      });
+      if (values.json) console.log(JSON.stringify(plan, null, 2));
+      else {
+        console.log(`OCR bench ${plan.status}: ${plan.output}`);
+        console.log(`Prompt: ${plan.prompt.source} (SHA-256 ${plan.prompt.sha256})`);
+        console.log(`Git start: ${plan.gitBase.commit} from ${plan.gitBase.source}`);
+        for (const file of plan.overlay)
+          console.log(
+            `  ${file.status === "added" ? "untracked" : file.status}: ${file.path} from ${file.source}`,
+          );
+        console.log(`Project rules: ${plan.rules.source}`);
+        for (const guidance of plan.rules.guidance)
+          console.log(`  Prior guidance: ${guidance.recordedPath} from ${guidance.source}`);
+        console.log(`Prior review: ${plan.priorReview.receipt} via ${plan.priorReview.seed}`);
+        console.log(`Trusted recipe: ${plan.template ?? "choose with --template before applying"}`);
+        console.log("Model calls: 0");
+      }
+    } else {
+      const report = replayOcrBench(first, others);
+      if (values.json) console.log(JSON.stringify(report, null, 2));
+      else printOcrWorkspaceReport(report, false);
+    }
+    return;
+  }
+  if (values.template !== undefined) throw new Error("--template applies only to bench import-ocr");
   if (command === "bench" && positionals[1] === "self-test") {
     const allowed = new Set([
       "controls",

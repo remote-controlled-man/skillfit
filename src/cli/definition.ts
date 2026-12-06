@@ -207,6 +207,8 @@ const COMMAND_HELP: Record<string, string> = {
   skillfit bench check [path-or-name] --calibrate  Plus real baseline-difficulty runs (needs --agent)
   skillfit bench add <dir> --freeze ...     Freeze a real failure into a bench task (see below)
   skillfit bench add <dir> --from-commit <sha>  Mine a fix commit (parent = fixture, fix's tests = verifier)
+  skillfit bench import-ocr <run-dir> <new-bench> [--template <trusted-bench>] [--dry-run | --yes]  Restore an archived OCR task start
+  skillfit bench replay-ocr <bench> <run-dir>... [--json]  Compare retained OCR evidence for the generated task offline
   skillfit bench list <path-or-name> [--json]  List local/bundled cases without running verifiers
   skillfit bench show <path-or-name> <task-id> [--json]  Inspect one registered case
   skillfit bench edit <dir> <task-id> --set <field=value>  Plan a manifest edit (apply with --yes)
@@ -332,6 +334,7 @@ export const CLI_OPTIONS = {
   "prompt-file": { type: "string" },
   freeze: { type: "boolean", default: false },
   "from-commit": { type: "string" },
+  template: { type: "string" },
   from: { type: "string" },
   remove: { type: "boolean", default: false },
   include: { type: "string", multiple: true },

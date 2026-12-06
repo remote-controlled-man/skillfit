@@ -114,13 +114,13 @@ function inspectable(path: string): boolean {
   return !path.startsWith(".scratch/ocr-gate/") && !processFiles.has(path);
 }
 
-export function snapshot(archive: Archive): Worktree {
+export function archiveGit(archive: Archive) {
   const project = archive.path("project");
   const gitDir = archive.path("project/.git");
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
-  const git = (...args: string[]) =>
+  return (...args: string[]) =>
     execFileSync(
       "git",
       [
@@ -148,30 +148,41 @@ export function snapshot(archive: Archive): Worktree {
         timeout: 5000,
         maxBuffer: 16 * 1024 * 1024,
         stdio: ["ignore", "pipe", "pipe"],
-        encoding: "utf8",
       },
     );
-  const base = git("rev-parse", "--verify", "HEAD").trim();
+}
+
+export function gitTree(run: ReturnType<typeof archiveGit>, base: string) {
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)) throw new Error("Invalid Git base");
-  const entries = (output: string) =>
-    output
-      .split("\0")
-      .filter(Boolean)
-      .map((record) => {
-        const tab = record.indexOf("\t");
-        const [mode, typeOrId, idOrStage] = record.slice(0, tab).split(" ");
-        const path = record.slice(tab + 1);
-        if (
-          tab < 0 ||
-          !safeRelative(path) ||
-          !/^100(644|755)$/.test(mode ?? "") ||
-          (typeOrId !== "blob" && idOrStage !== "0")
-        )
-          throw new Error(`Unsupported Git entry ${path}`);
-        return [path, { mode, id: typeOrId === "blob" ? idOrStage : typeOrId }] as const;
-      });
-  const head = new Map(entries(git("ls-tree", "-rz", base)));
-  const index = new Map(entries(git("ls-files", "--stage", "-z")));
+  return new Map(gitEntries(run("ls-tree", "-rz", base).toString("utf8")));
+}
+
+function gitEntries(output: string) {
+  return output
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => {
+      const tab = record.indexOf("\t");
+      const [mode, typeOrId, idOrStage] = record.slice(0, tab).split(" ");
+      const path = record.slice(tab + 1);
+      if (
+        tab < 0 ||
+        !safeRelative(path) ||
+        !/^100(644|755)$/.test(mode ?? "") ||
+        (typeOrId !== "blob" && idOrStage !== "0") ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test((typeOrId === "blob" ? idOrStage : typeOrId) ?? "")
+      )
+        throw new Error(`Unsupported Git entry ${path}`);
+      return [path, { mode, id: typeOrId === "blob" ? idOrStage : typeOrId }] as const;
+    });
+}
+
+export function snapshot(archive: Archive): Worktree {
+  const run = archiveGit(archive);
+  const git = (...args: string[]) => run(...args).toString("utf8");
+  const base = git("rev-parse", "--verify", "HEAD").trim();
+  const head = gitTree(run, base);
+  const index = new Map(gitEntries(git("ls-files", "--stage", "-z")));
   const untracked = git("ls-files", "--others", "--exclude-standard", "-z")
     .split("\0")
     .filter(Boolean);
