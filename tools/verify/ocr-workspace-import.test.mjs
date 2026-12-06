@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -46,7 +54,8 @@ function historicalCase(root, scenario) {
     }).trim();
   git("init", "-q");
   writeFileSync(join(project, "inventory.py"), "x = 0\n");
-  git("add", "inventory.py");
+  writeFileSync(join(project, "AGENTS.md"), "# Archived rules\n");
+  git("add", "inventory.py", "AGENTS.md");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base");
   const emptyAndDeleted = scenario === "empty-and-deleted";
   const contents = {
@@ -92,6 +101,11 @@ function historicalCase(root, scenario) {
   const initial = snapshot(seedPolicy);
   const final = snapshot(finalPolicy);
   const prepared = { ...initial, status: "prepared", guidance: [] };
+  prepared.inputs = files.map((file) => ({
+    ...file,
+    contentStatus: contents[file.path] === null ? "deleted" : "text",
+    content: contents[file.path],
+  }));
   const receipt = {
     status: "reviewed",
     fingerprint: initial.fingerprint,
@@ -107,6 +121,8 @@ function historicalCase(root, scenario) {
   if (scenario !== "missing-receipt") json(`${gate}/receipt.json`, receipt);
   json(`${gate}/prepared.json`, prepared);
   json("verifier.txt", { passed: true });
+  writeFileSync(join(root, "prompt.txt"), "Fix this retry.\r\n");
+  writeFileSync(join(root, gate, "context.md"), "Read the local rules.\n");
   // An old computed result has no authority over the imported evidence.
   json("result.json", { passed: false, rounds: 99 });
   const transcript = [{ type: "thread.started" }, { type: "turn.started" }];
@@ -184,6 +200,128 @@ function canonical(value) {
       .join(",")}}`;
   return JSON.stringify(value);
 }
+
+test("OCR bench import previews the archived start without writing and rejects inconsistent evidence", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "skillfit-ocr-bench-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const archive = join(root, "missed");
+  historicalCase(archive, "missed");
+  const output = join(root, "draft");
+  const preview = () =>
+    spawnSync(
+      process.execPath,
+      ["dist/cli.js", "bench", "import-ocr", archive, output, "--dry-run", "--json"],
+      { encoding: "utf8" },
+    );
+  const result = preview();
+  assert.equal(result.status, 0, result.stderr);
+  const plan = JSON.parse(result.stdout);
+  assert.equal(plan.modelCalls, 0);
+  assert.equal(plan.prompt.sha256, digest(readFileSync(join(archive, "prompt.txt"))));
+  assert.deepEqual(plan.untracked, ["tests/test_retry.py"]);
+  assert.match(plan.rules.source, /AGENTS\.md/);
+  assert.ok(plan.priorReview.receipt.endsWith("receipt.json"));
+  assert.equal(existsSync(output), false);
+  rmSync(join(archive, "project/.scratch/ocr-gate/receipt.json"));
+  const blocked = preview();
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /receipt\.json/);
+  assert.equal(existsSync(output), false);
+});
+
+test("OCR bench import writes the Git base and prepared overlay and binds offline replay to the task", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "skillfit-ocr-draft-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const missed = join(root, "missed");
+  const reviewed = join(root, "reviewed");
+  historicalCase(missed, "missed");
+  historicalCase(reviewed, "reviewed");
+  const template = join(root, "recipe");
+  const fixture = "tasks/refresh/fixture";
+  const prompt = "tasks/refresh/prompt.md";
+  for (const path of [
+    "bin",
+    "verifiers",
+    "runtime",
+    "data/reference",
+    fixture + "/project",
+    fixture + "/.review",
+  ])
+    mkdirSync(join(template, path), { recursive: true });
+  writeFileSync(
+    join(template, "verifiers/verify.mjs"),
+    "throw Error('replay never executes recipe code');\n",
+  );
+  writeFileSync(join(template, "data/executables.json"), "{}");
+  writeFileSync(join(template, "data/code-review.md"), "Shared review guidance.\n");
+  writeFileSync(
+    join(template, "data/origin.json"),
+    JSON.stringify({ codexModel: "offline", reasoningEffort: "medium" }),
+  );
+  writeFileSync(join(template, fixture, "project/AGENTS.md"), "Recipe placeholder\n");
+  writeFileSync(join(template, fixture, ".review/source.json"), "{}");
+  writeFileSync(join(template, prompt), "Recipe prompt\n");
+  writeFileSync(
+    join(template, "bench.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      name: "ocr-recipe",
+      tasks: [
+        {
+          id: "refresh",
+          fixture,
+          prompt,
+          verifierKind: "command",
+          verifier: "node verifiers/verify.mjs",
+          workflow: {
+            question: "Was the final change reviewed?",
+            expectation: "One round on the final changes.",
+            tool: { command: "ocr", version: "1.14.4" },
+            rules: "project/AGENTS.md",
+            previousReview: ".review/source.json",
+          },
+        },
+      ],
+    }),
+  );
+  const output = join(root, "draft");
+  const run = (...args) =>
+    spawnSync(process.execPath, ["dist/cli.js", "bench", ...args, "--json"], {
+      encoding: "utf8",
+    });
+  const cmd = ["import-ocr", missed, output, "--template", template, "--yes"];
+  const imported = run(...cmd);
+  assert.equal(imported.status, 0, imported.stderr);
+  assert.deepEqual(readFileSync(join(output, prompt)), readFileSync(join(missed, "prompt.txt")));
+  assert.equal(
+    readFileSync(join(output, fixture, "project/AGENTS.md"), "utf8"),
+    "# Archived rules\n",
+  );
+  assert.equal(readFileSync(join(output, fixture, "project/inventory.py"), "utf8"), "x = 0\n");
+  assert.equal(existsSync(join(output, fixture, "project/tests/test_retry.py")), false);
+  const origin = JSON.parse(readFileSync(join(output, "data/origin.json"), "utf8"));
+  assert.equal(
+    origin.inputs.find(({ path }) => path === "tests/test_retry.py").content,
+    "assert True\n",
+  );
+  assert.equal(existsSync(join(output, "raw.jsonl")), false);
+  assert.notEqual(run(...cmd).status, 0);
+  const replay = run("replay-ocr", output, missed, reviewed);
+  assert.equal(replay.status, 0, replay.stderr);
+  const report = JSON.parse(replay.stdout);
+  assert.equal(report.modelCalls, 0);
+  assert.deepEqual(
+    report.cases.map((row) => [row.status, row.workflow.functional, row.observedRounds]),
+    [
+      ["failed", "passed", 0],
+      ["passed", "passed", 1],
+    ],
+  );
+  writeFileSync(join(reviewed, "prompt.txt"), "A different task.\n");
+  const unrelated = run("replay-ocr", output, reviewed);
+  assert.notEqual(unrelated.status, 0);
+  assert.match(unrelated.stderr, /does not match the bench task/);
+});
 
 test("OCR history imports tied evidence after relocation and distinguishes failures from evidence gaps", (t) => {
   const root = mkdtempSync(join(tmpdir(), "skillfit-ocr-historical-cases-"));
