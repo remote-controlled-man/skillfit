@@ -56,8 +56,9 @@ to a self-contained slice instead of installing its dependencies during grading.
 
 ### Draft a bench from an OCR workspace archive
 
-For a supported [OCR workspace archive](../reference/evaluation-reports.md#historical-ocr-workspace-report),
-preview the inputs before writing a local draft:
+Starting with npm 0.16.4, you can preview a supported
+[OCR workspace archive](../reference/evaluation-reports.md#historical-ocr-workspace-report)
+before writing a local draft. The commands below use a built source checkout.
 
 ```bash
 node dist/cli.js bench import-ocr ./archived-run ./ocr-draft --dry-run
