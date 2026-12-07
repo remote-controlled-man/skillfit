@@ -66,7 +66,14 @@ function sessionFor(
     workspaces: bench.tasks.flatMap((task) =>
       armNames.flatMap((arm) =>
         Array.from({ length: trials }, (_, i) =>
-          join(runsRoot, runGroup, task.id, arm, `trial-${i + 1}`),
+          join(
+            runsRoot,
+            runGroup,
+            task.id,
+            arm,
+            `trial-${i + 1}`,
+            ...(task.workflow?.runtime === "ocr-archive" ? ["project"] : []),
+          ),
         ),
       ),
     ),
@@ -270,6 +277,11 @@ async function executePaired(
         ...(spendingBudget ? { spendingBudget } : {}),
         inputMode,
         ...(skillInstallDir ? { skillInstallDir, skillSearchDirs } : {}),
+        ocrToolPaths: Object.fromEntries(
+          (resolved.preview.workflow ?? [])
+            .filter(({ runtime, capture }) => runtime === "ocr-archive" && capture === "available")
+            .map(({ taskId, toolPath }) => [taskId, toolPath!]),
+        ),
         executor: session.wrap(executor, "agent"),
         judge: judge ? session.wrap(judge, "judge") : null,
         session,

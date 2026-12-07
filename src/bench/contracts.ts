@@ -1,6 +1,7 @@
 export type BenchClaim = "quality" | "efficiency" | "activation";
 
 export interface WorkflowExpectation {
+  runtime?: "ocr-archive";
   question: string;
   expectation: string;
   tool: { command: string; version: string };

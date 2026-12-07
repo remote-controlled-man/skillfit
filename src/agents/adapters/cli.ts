@@ -1,7 +1,7 @@
 import { observedModelIdentity } from "../observation/model-identity.js";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { getAgent } from "../matrix.js";
 import type { AgentSessions } from "../matrix.js";
 import { killTree, treeSpawnOptions } from "../../shared/process-tree.js";
@@ -296,12 +296,15 @@ export class CliExecutor implements Executor {
     // instead of asking Node to concatenate a separate argv, which is deprecated as DEP0190.
     const spawnCommand = this.shell ? spawnArgv.join(" ") : (spawnArgv[0] ?? command);
     const spawnArgs = this.shell ? [] : spawnArgv.slice(1);
+    const env = { ...process.env, ...this.env };
+    if (options?.pathPrepend)
+      env.PATH = [options.pathPrepend, env.PATH].filter(Boolean).join(delimiter);
     return new Promise((resolvePromise, rejectPromise) => {
       const deadline = new ExecutionDeadline(this.timeoutMs, this.clock);
       const child = spawn(spawnCommand, spawnArgs, {
         cwd: workdir,
         shell: this.shell,
-        env: { ...process.env, ...this.env },
+        env,
         ...treeSpawnOptions(),
       });
       let stdout = "";

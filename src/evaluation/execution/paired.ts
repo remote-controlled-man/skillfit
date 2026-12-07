@@ -50,6 +50,7 @@ import {
   installNativeDiffTool,
   nativeDiffDescriptor,
   NATIVE_DIFF_GUIDANCE,
+  NATIVE_DIFF_DIRECTORY,
   snapshotNativeDiffTool,
 } from "../targets/native-diff.js";
 import type { Bench } from "../../bench/contracts.js";
@@ -73,6 +74,7 @@ import {
   type SpendingBudget,
 } from "./budget.js";
 import { summarizeInvocationCosts } from "../measurement/invocation-costs.js";
+import { prepareOcrTrial } from "../records/ocr-workspace/runtime.js";
 
 export interface ExperimentPlan {
   component?: ComponentMetadata;
@@ -82,6 +84,7 @@ export interface ExperimentPlan {
   inputMode?: InputMode;
   skillInstallDir?: string;
   skillSearchDirs?: readonly string[];
+  ocrToolPaths?: Record<string, string>;
   session?: ExperimentSession;
   executor: Executor;
   judge?: Executor | null;
@@ -133,34 +136,49 @@ export async function runTrial(
   createTrialWorkspace(join(bench.dir, task.fixture), runDir, {
     removeMockMarker: executor.describe().kind !== "mock",
   });
+  const ocr = task.workflow?.runtime === "ocr-archive";
+  const project = ocr ? join(runDir, "project") : runDir;
+  let localToolPath: string | undefined;
+  let ocrGitInitialized = false;
+  if (ocr) {
+    const tool = plan.ocrToolPaths?.[taskId];
+    if (inputMode !== "workspace" || !plan.skillInstallDir || !tool)
+      throw new Error("OCR trial has no planned local capture and installed Skill delivery.");
+    ocrGitInitialized = await gitInit(project);
+    if (ocrGitInitialized) {
+      const exclusions = [...new Set([plan.skillInstallDir, NATIVE_DIFF_DIRECTORY])];
+      localToolPath = prepareOcrTrial(bench.dir, runDir, tool, exclusions);
+    }
+  }
   // Keep the prompt byte-identical across conditions. Workspace configuration is copied only after
   // taking the fixture snapshot, so a rules or MCP treatment is discovered through the agent's real
   // project configuration loader instead of being disclosed in treatment-only prompt text.
   const snapshot = inputMode === "snapshot" ? snapshotRepoFiles(runDir) : "";
   const overlay = target.overlays[condition];
-  if (overlay) applyOverlay(overlay, runDir);
+  if (overlay) applyOverlay(overlay, project);
   if (plan.skillInstallDir) {
-    const destination = installedSkillDestination(runDir, plan.skillInstallDir, target.name);
+    const destination = installedSkillDestination(project, plan.skillInstallDir, target.name);
     if (existsSync(destination))
       throw new Error("Fixture already contains the evaluated Skill: " + destination);
     if (condition === "treatment" || plan.baselineTarget)
-      installSkillResources(target, runDir, plan.skillInstallDir);
-    installNativeDiffTool(runDir);
+      installSkillResources(target, project, plan.skillInstallDir);
+    installNativeDiffTool(project);
   }
-  const gitInitialized = await gitInit(runDir);
+  const gitInitialized = ocr ? ocrGitInitialized : await gitInit(runDir);
   throwIfEvaluationInterrupted();
 
   const taskPromptText = readFileSync(join(bench.dir, task.prompt), "utf8");
-  const prompt =
-    buildTaskPrompt(
-      taskPromptText,
-      snapshot,
-      condition === "treatment" && !plan.skillInstallDir ? target.payload : null,
-      // Workspace configuration experiments must let the agent use its configured tools and inspect
-      // the project even when the final answer is graded as text. Skill-only output benches retain the
-      // stricter prompt isolation used by the original harness.
-      { workspace: task.verifierKind === "command" || target.kind !== "skill", inputMode },
-    ) + (plan.skillInstallDir ? "\n" + NATIVE_DIFF_GUIDANCE + "\n" : "");
+  const prompt = ocr
+    ? taskPromptText
+    : buildTaskPrompt(
+        taskPromptText,
+        snapshot,
+        condition === "treatment" && !plan.skillInstallDir ? target.payload : null,
+        // Workspace configuration experiments must let the agent use its configured tools and inspect
+        // the project even when the final answer is graded as text. Skill-only output benches retain the
+        // stricter prompt isolation used by the original harness.
+        { workspace: task.verifierKind === "command" || target.kind !== "skill", inputMode },
+      ) + (plan.skillInstallDir ? "\n" + NATIVE_DIFF_GUIDANCE + "\n" : "");
   writeFileSync(join(runDir, "_prompt.txt"), prompt, "utf8");
 
   const clock = plan.clock ?? executionClock;
@@ -184,7 +202,11 @@ export async function runTrial(
       );
     }
     executorInvoked = true;
-    const result = await executor.run(prompt, runDir, runOptions);
+    const result = await executor.run(
+      prompt,
+      project,
+      localToolPath ? { ...runOptions, pathPrepend: localToolPath } : runOptions,
+    );
     output = result.output;
     tokens = result.tokens ?? null;
     rawOutput = result.rawOutput ?? null;
@@ -194,7 +216,7 @@ export async function runTrial(
     executionTiming = result.executionTiming ?? null;
     usageEvidence = result.usageEvidence;
     error = result.guardError ?? null;
-    if (plan.skillInstallDir && !error) assertNativeDiffWorkspace(runDir);
+    if (plan.skillInstallDir && !error) assertNativeDiffWorkspace(project);
   } catch (executorError) {
     error = (executorError as Error).message;
     if (executorError instanceof ExecutorFailure) {
@@ -211,7 +233,7 @@ export async function runTrial(
     }
   }
   if (error === null) {
-    error = await engagementError(output, task.verifierKind, runDir, gitInitialized);
+    error = await engagementError(output, task.verifierKind, project, gitInitialized);
   }
   const finished = new Date(clock.wallNow());
   const durationSeconds = Math.round(clock.monotonicNow() - startedMonotonic) / 1000;

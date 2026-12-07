@@ -16,6 +16,8 @@ export interface TokenBudgetLimits {
 }
 export interface ExecutorRunOptions {
   tokenBudget?: TokenBudgetLimits;
+  /** A disposable workspace's local tool adapter. */
+  pathPrepend?: string;
 }
 
 export interface ExecutorResult {

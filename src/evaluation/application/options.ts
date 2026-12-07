@@ -19,6 +19,10 @@ export interface EvalPreview {
   workflow?: ({ taskId: string; fixture: string } & WorkflowExpectation & {
       capture: "available" | "unavailable" | "fixture" | "trigger-only";
       reason: string;
+      functionalCommand?: string[];
+      functionalCommandCheck?: "executable-only" | "deferred" | "unavailable";
+      toolPath?: string;
+      toolSha256?: string;
     })[];
   mode: "inject" | "installed" | "trigger";
   target: {

@@ -57,7 +57,11 @@ function readWorkflow(fixture: string, value: unknown, label: string): WorkflowE
   const command = text(source?.tool?.command, "tool.command");
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(command))
     throw new Error(`${label}.tool.command must be an executable name.`);
+  const runtime = source?.runtime;
+  if (runtime !== undefined && (runtime !== "ocr-archive" || command !== "ocr"))
+    throw new Error(`${label}.runtime must be "ocr-archive" with the ocr command.`);
   return {
+    ...(runtime ? { runtime } : {}),
     question: text(source?.question, "question"),
     expectation: text(source?.expectation, "expectation"),
     tool: { command, version: text(source?.tool?.version, "tool.version") },

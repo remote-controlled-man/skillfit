@@ -315,6 +315,7 @@
         "evaluation/records/ocr-workspace/delegation.js",
         "evaluation/records/ocr-workspace/index.js",
         "evaluation/records/ocr-workspace/prior-review.js",
+        "evaluation/records/ocr-workspace/runtime.js",
         "evaluation/records/single-arm-audit.js",
         "evaluation/records/single-arm-read.js",
         "evaluation/records/single-arm-replay.js",

@@ -56,13 +56,13 @@ to a self-contained slice instead of installing its dependencies during grading.
 
 ### Draft a bench from an OCR workspace archive
 
-Starting with npm 0.16.4, you can preview a supported
+You can preview a supported
 [OCR workspace archive](../reference/evaluation-reports.md#historical-ocr-workspace-report)
 before writing a local draft. The commands below use a built source checkout.
 
 ```bash
 node dist/cli.js bench import-ocr ./archived-run ./ocr-draft --dry-run
-node dist/cli.js bench import-ocr ./archived-run ./ocr-draft --template ./trusted-ocr-bench --yes
+node dist/cli.js bench import-ocr ./archived-run ./ocr-draft --verifier-cmd 'python3 -m unittest discover -s tests' --yes
 node dist/cli.js bench replay-ocr ./ocr-draft ./archived-run ./reviewed-run --json
 ```
 
@@ -74,15 +74,33 @@ format does not recover a separate pre-run index. The supported overlay contains
 ordinary UTF-8 additions and modifications. Missing or inconsistent evidence
 blocks the draft instead of substituting the final worktree.
 
-Applying needs an explicitly selected, trusted one-task OCR bench recipe with
-`project/AGENTS.md` and `.review/source.json` as workflow evidence paths. The
-recipe supplies `bin/`, `verifiers/`, `runtime/`, `data/reference/`,
-`data/executables.json` and the model settings in `data/origin.json`. Its
-launcher restores the new `data/origin.json` overlay after initializing the
-recovered Git base and rebinds the seed in a disposable trial. The importer
-copies the archived prompt bytes and reconstructs the fixture and origin data.
-The recipe still owns its task-specific functional checks and reference answer.
-Select a recipe that matches the task and validate it with `bench check`.
+The built-in template takes one project-specific input, `--verifier-cmd`. Use
+a command you trust that fails when the task's functional requirements are not
+met. Skillfit runs it against a copy of the delivered files with its arguments
+passed directly, without a shell or Git metadata. Use a trusted script if the check needs
+shell features. Import and historical replay do not run it. Validate the
+generated bench with `bench check`. The template does not include a reference
+solution, so the check cannot establish that the task is winnable.
+
+For a future run with Codex on macOS or Linux, installed Skill delivery and workspace input, the built-in
+template restores the starting overlay and prior review in each disposable
+project. It captures local OCR delegate commands and checks final file bytes,
+including untracked tests. Preview and verification measure final files against
+the trial's starting Git commit, so staging or committing the delivery keeps its
+review scope. Put the archived OCR executable version on PATH.
+
+Dry-run and execution validate the same OCR recipe inputs. Dry-run checks the OCR
+binary SHA-256 and the functional command's executable availability. Relative
+executables resolve in the delivered project. The functional result stays
+pending until grading. Regenerate a pre-versioned built-in draft with
+`bench import-ocr` before scheduling a new trial. Historical replay can still use
+the original drafts. A missing transcript or an incomplete preview leaves the
+corresponding workflow check unknown.
+
+Use `--template ./trusted-ocr-bench` in place of `--verifier-cmd` to keep a
+trusted one-task recipe with custom launch, functional checks or a reference
+answer. The existing recipe format uses `project/AGENTS.md` and
+`.review/source.json` as workflow evidence paths.
 
 `bench replay-ocr` verifies that each retained case matches the draft's task
 inputs and reports each archive under its own recorded rules. It reads the

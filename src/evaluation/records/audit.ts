@@ -65,6 +65,11 @@ function member(root: string, path: string): string {
   return file;
 }
 
+function relativeAgentWorkdir(workdir: unknown): string {
+  const parts = String(workdir).split(/[\\/]/);
+  return parts.slice(parts.at(-1) === "project" ? -4 : -3).join("/");
+}
+
 function receipt(value: unknown): CostObservation & Record<string, unknown> {
   const r = record(value, "receipt");
   assert.equal(typeof r.executorInvoked, "boolean");
@@ -365,6 +370,7 @@ export async function auditEvaluation(
         const pair: Record<string, CostObservation> = {};
         for (const arm of ["baseline", "treatment"] as const) {
           const prefix = `${task.id}/${arm}/trial-${trial}`;
+          const project = workflow?.runtime === "ocr-archive" ? `${prefix}/project` : prefix;
           const rel = `${prefix}/_result.json`;
           assert.ok(typeof files[rel] === "string", `Receipt not sealed: ${rel}`);
           const r = receipt(readComponentJson(member(root, rel)).value);
@@ -424,7 +430,7 @@ export async function auditEvaluation(
             });
           if (details.nativeDiffTool !== undefined && r.executorInvoked) {
             assert.equal(
-              sha256File(member(root, `${task.id}/${arm}/trial-${trial}/${NATIVE_DIFF_PATH}`)),
+              sha256File(member(root, `${project}/${NATIVE_DIFF_PATH}`)),
               record(details.nativeDiffTool, "native diff tool").sha256,
               "Delivered native diff tool changed.",
             );
@@ -482,14 +488,7 @@ export async function auditEvaluation(
               arm === "baseline" ? report.baselineTarget!.sha256 : report.target.sha256;
             assert.equal(
               collectInstalledSkillTarget(
-                join(
-                  root,
-                  task.id,
-                  arm,
-                  `trial-${trial}`,
-                  report.skillDelivery.installDir,
-                  report.target.name,
-                ),
+                join(root, project, report.skillDelivery.installDir, report.target.name),
               ).sha256,
               expected,
             );
@@ -509,6 +508,7 @@ export async function auditEvaluation(
                   definition.verifier,
                   replayDir,
                   definition.verifierTimeoutSeconds,
+                  workflow?.runtime === "ocr-archive" ? "replay" : "paired",
                 ),
                 summary = verdictFromOutput(grade.output);
               assert.equal(grade.error, null, `Replay verifier failed: ${grade.error}`);
@@ -545,7 +545,10 @@ export async function auditEvaluation(
         if (pairOrder)
           for (const arm of pairConditions(pairOrder, taskIndex, trial)) {
             if (pair[arm]!.executorInvoked) {
-              expectedAgentOrder.push(`${task.id}/${arm}/trial-${trial}`);
+              const trialDir = `${task.id}/${arm}/trial-${trial}`;
+              expectedAgentOrder.push(
+                workflow?.runtime === "ocr-archive" ? `${trialDir}/project` : trialDir,
+              );
               expectedDispatches.push({
                 role: "agent",
                 identity: { taskId: task.id, condition: arm, trial },
@@ -756,7 +759,7 @@ export async function auditEvaluation(
       assert.deepEqual(
         ledger
           .filter((e) => e.event === "started" && e.role === "agent")
-          .map((e) => String(e.workdir).split(/[\\/]/).slice(-3).join("/")),
+          .map((e) => relativeAgentWorkdir(e.workdir)),
         expectedAgentOrder,
         "Recorded execution order differs from the frozen pair order.",
       );
@@ -871,10 +874,9 @@ export function stoppedAccounting(runDir: string) {
   let missingReceipts = 0;
   const invalidReceipts: { path: string; reason: string }[] = [];
   for (const event of ledger.filter((e) => e.event === "started" && e.role === "agent")) {
-    const parts = String(event.workdir).split(/[\\/]/),
-      trialDir = parts.slice(-3).join("/");
+    const trialDir = relativeAgentWorkdir(event.workdir).replace(/\/project$/, "");
     assert.ok(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/(baseline|treatment)\/trial-[0-9]+$/.test(trialDir));
-    const arm = parts.at(-2) as "baseline" | "treatment",
+    const arm = trialDir.split("/")[1] as "baseline" | "treatment",
       file = join(root, trialDir, "_result.json");
     if (existsSync(file)) {
       try {
