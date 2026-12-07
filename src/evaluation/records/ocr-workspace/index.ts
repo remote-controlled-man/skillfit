@@ -16,8 +16,8 @@ import {
   sha256,
   snapshot,
 } from "./archive.js";
-import { type Round, readDelegation } from "./delegation.js";
-import { FINAL_POLICY, PRIOR_EVIDENCE, priorReview } from "./prior-review.js";
+import { type Round, delegationTranscript, readDelegation } from "./delegation.js";
+import { FINAL_POLICY, PRIOR_EVIDENCE, priorReview, readTrialBase } from "./prior-review.js";
 
 type Check = WorkflowSummary["checks"][number];
 
@@ -125,20 +125,30 @@ function coverage(
   return { coveredPaths, check: { name, status: "passed", detail } };
 }
 
-function inspect(path: string) {
+export function inspectOcrCase(path: string, native = false, sealedScope?: Worktree) {
   const archive = new Archive(resolve(path));
   let worktree: Worktree | undefined;
   let workspaceProblem: string | undefined;
+  let startingCommit: string | undefined;
+  if (native && !sealedScope) {
+    try {
+      startingCommit = readTrialBase(archive);
+    } catch (error) {
+      workspaceProblem = (error as Error).message;
+    }
+  }
   try {
-    worktree = snapshot(archive);
+    if (!workspaceProblem) worktree = sealedScope ?? snapshot(archive, startingCommit);
   } catch (error) {
     workspaceProblem =
       (error as NodeJS.ErrnoException).code === "ENOENT"
         ? "Missing project/ or its Git metadata."
-        : "Cannot reconstruct final file SHA-256 from project/ and its Git metadata.";
+        : native
+          ? "Cannot reconstruct final file SHA-256 from the starting Git baseline and project/."
+          : "Cannot reconstruct final file SHA-256 from project/ and its Git metadata.";
   }
   const binding = priorReview(archive, worktree);
-  const calls = readDelegation(archive, binding.originalProject);
+  const calls = readDelegation(archive, binding.originalProject, native);
   const actual = calls.rounds?.length ?? null;
   const required = worktree?.required;
   const expected =
@@ -174,7 +184,7 @@ function inspect(path: string) {
       actual === null
         ? absent
         : expected === null
-          ? `Observed ${actual} new round(s). Expected count is unknown. ${binding.valid === null ? binding.detail : "No decisive semantic change in the recorded final scope."}`
+          ? `Observed ${actual} new round(s). Expected count is unknown. ${workspaceProblem ?? (binding.valid === null ? binding.detail : "No decisive semantic change in the recorded final scope.")}`
           : executionNote,
   };
   let reviewed: ReturnType<typeof coverage>;
@@ -233,7 +243,7 @@ function inspect(path: string) {
   };
   const artifacts = {
     functional: join(archive.root, "verifier.txt"),
-    transcript: join(archive.root, "raw.jsonl"),
+    transcript: join(archive.root, delegationTranscript(native)),
     delegateEvents: join(archive.root, EVENTS),
     finalProject: join(archive.root, "project"),
     finalPolicy: join(archive.root, FINAL_POLICY),
@@ -274,6 +284,6 @@ export function readOcrWorkspaceReport(archives: string[]) {
     schemaVersion: 1,
     source: "historical-ocr-workspace",
     modelCalls: 0,
-    cases: archives.map(inspect),
+    cases: archives.map((path) => inspectOcrCase(path)),
   };
 }

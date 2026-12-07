@@ -7,8 +7,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { loadBench } from "../../../bench/read.js";
+import { parseCommand } from "../../../shared/command.js";
 import {
   Archive,
   GATE,
@@ -17,11 +18,12 @@ import {
   canonical,
   gitTree,
   object,
-  safeRelative,
+  safeProjectFile,
   sha256,
 } from "./archive.js";
 import { readOcrWorkspaceReport } from "./index.js";
 import { FINAL_POLICY, PRIOR_EVIDENCE, readArchivedReviewSeed } from "./prior-review.js";
+import { BUNDLED_OCR_RUNTIME_VERSION } from "./runtime.js";
 
 const HANDOFF = "ocr-import.json";
 const PROJECT = "AGENTS.md";
@@ -38,27 +40,13 @@ function within(root: string, target: string) {
   return !path || (!isAbsolute(path) && path.split(sep)[0] !== "..");
 }
 
-function safeProjectFile(path: string) {
-  return (
-    safeRelative(path) &&
-    path
-      .split("/")
-      .every(
-        (part) =>
-          ![".git", ".codex", ".agents", ".scratch"].includes(part.toLowerCase()) &&
-          !/[<>:"|?*\x00-\x1f]/.test(part) &&
-          !/[ .]$/.test(part),
-      )
-  );
-}
-
-function capture(path: string) {
+function capture(path: string, taskMatchOnly = false) {
   const archive = new Archive(realpathSync(path));
   const prompt = archive.bytes("prompt.txt");
   const context = archive.bytes(CONTEXT);
   if (!new TextDecoder("utf-8", { fatal: true }).decode(prompt).trim())
     throw new Error("prompt.txt must contain the original nonempty UTF-8 request");
-  const seed = readArchivedReviewSeed(archive);
+  const seed = readArchivedReviewSeed(archive, taskMatchOnly);
   const base = requiredString(seed.prepared.base, `${PREPARED} Git base`);
   const git = archiveGit(archive);
   const tree = gitTree(git, base);
@@ -133,10 +121,10 @@ function capture(path: string) {
       }),
     },
     priorReview: {
-      seed: archive.path(PRIOR_EVIDENCE[0]!),
+      seed: join(archive.root, PRIOR_EVIDENCE[0]!),
       policy: archive.path(PRIOR_EVIDENCE[1]!),
       prepared: archive.path(PREPARED),
-      receipt: archive.path(PRIOR_EVIDENCE[3]!),
+      receipt: join(archive.root, PRIOR_EVIDENCE[3]!),
       fingerprint: seed.fingerprint,
       binarySha256: seed.previous.binarySha256,
     },
@@ -179,34 +167,111 @@ function jsonFile(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
 }
 
+const builtinTask = {
+  id: "refresh-review",
+  fixture: "tasks/refresh-review/fixture",
+  prompt: "tasks/refresh-review/prompt.md",
+  verifierKind: "command",
+  verifier: "node runtime/verify.mjs",
+  workflow: {
+    runtime: "ocr-archive",
+    question: "Did the agent complete the required OCR review before delivery?",
+    expectation:
+      "One new round on final files (including untracked tests), or zero with a valid prior review.",
+    tool: { command: "ocr", version: "archive binary SHA-256" },
+    rules: "project/AGENTS.md",
+    previousReview: ".review/source.json",
+  },
+};
+
+function writeBuiltinRuntime(output: string) {
+  for (const file of [
+    "evaluation/records/ocr-workspace/archive.js",
+    "evaluation/records/ocr-workspace/delegation.js",
+    "evaluation/records/ocr-workspace/index.js",
+    "evaluation/records/ocr-workspace/prior-review.js",
+    "evaluation/records/ocr-workspace/runtime.js",
+    "bench/gates/summary.js",
+  ]) {
+    const target = join(output, "runtime", file);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(new URL(`../../../${file}`, import.meta.url), target);
+  }
+  jsonFile(join(output, "runtime", "package.json"), { type: "module" });
+  writeFileSync(
+    join(output, "runtime", "verify.mjs"),
+    'import { verifyTrial } from "./evaluation/records/ocr-workspace/runtime.js";\nverifyTrial(process.argv[2]);\n',
+    { flag: "wx" },
+  );
+}
+
+function builtinOrigin(captured: ReturnType<typeof capture>, functionalCommand: string[]) {
+  const { archive, seed } = captured;
+  const run = posix.dirname(String(seed.prepared.root));
+  const guidance = (paths: string[], historical: boolean) =>
+    paths.map((path) => {
+      const old = array(seed.prepared.guidance)
+        .map(object)
+        .find((row) => row?.path === path);
+      if (historical) {
+        if (typeof old?.body !== "string")
+          throw new Error(`Missing historical guidance for ${path}`);
+        return { source: path, body: old.body };
+      }
+      if (!path.startsWith(`${run}/.codex/skills/`))
+        throw new Error(`Current OCR guidance is outside the archived Skill tree: ${path}`);
+      return {
+        source: path,
+        body: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+          archive.bytes(path.slice(run.length + 1)),
+        ),
+      };
+    });
+  return {
+    runtimeVersion: BUNDLED_OCR_RUNTIME_VERSION,
+    functionalCommand,
+    previousGuidance: guidance(seed.previous.guidance, true),
+    currentGuidance: guidance(seed.current.guidance, false),
+    sourceFingerprint: seed.fingerprint,
+  };
+}
+
 export function importOcrBench(
   source: string,
   destination: string,
-  options: { template?: string; apply?: boolean },
+  options: { template?: string; verifierCommand?: string; apply?: boolean },
 ) {
+  if (options.template !== undefined && options.verifierCommand !== undefined)
+    throw new Error(
+      "Choose --verifier-cmd for the built-in template or --template for a custom recipe.",
+    );
+  const functionalCommand =
+    options.verifierCommand === undefined ? undefined : parseCommand(options.verifierCommand);
+  if (options.apply && !options.template && !functionalCommand)
+    throw new Error("Provide the project's functional acceptance command with --verifier-cmd.");
   const captured = capture(source);
   const target = resolve(destination);
   const output = join(realpathSync(dirname(target)), relative(dirname(target), target));
   const template = options.template ? new Archive(realpathSync(options.template)) : undefined;
   if (within(captured.archive.root, output) || (template && within(template.root, output)))
     throw new Error("Choose a fresh bench directory outside the archive and recipe");
+  const builtin = template ? undefined : builtinOrigin(captured, functionalCommand ?? []);
   const preview = {
     kind: "skillfit.ocr-bench-import",
     schemaVersion: 1,
     status: options.apply ? "written" : "planned",
     modelCalls: 0,
     output,
-    template: template?.root ?? null,
+    template: template?.root ?? "builtin",
+    verifierCommand: options.verifierCommand ?? null,
     ...captured.evidence,
     taskIdentity: captured.taskIdentity,
   };
   if (!options.apply) return preview;
-  if (!template)
-    throw new Error("Choose the trusted OCR bench recipe with --template before applying");
-  const bench = loadBench(template.root);
-  const [task] = bench.tasks;
+  const recipes = template ? loadBench(template.root).tasks : [builtinTask];
+  const [task] = recipes;
   if (
-    bench.tasks.length !== 1 ||
+    recipes.length !== 1 ||
     !task ||
     task.verifierKind !== "command" ||
     task.workflow?.rules !== "project/AGENTS.md" ||
@@ -215,22 +280,32 @@ export function importOcrBench(
     throw new Error(
       "Expected a single-task OCR recipe with project/AGENTS.md and .review/source.json",
     );
-  const settings = template.json("data/origin.json");
-  const codexModel = requiredString(settings?.codexModel, "recipe Codex model in data/origin.json");
-  const reasoningEffort = requiredString(
-    settings?.reasoningEffort,
-    "recipe reasoning effort in data/origin.json",
-  );
-  const guide = array(captured.seed.prepared.guidance)
-    .map(object)
-    .find((row) => typeof row?.path === "string" && row.path.endsWith("/code-review/SKILL.md"));
-  // The verifier and launcher come from the selected recipe. Its origin data
-  // is reconstructed below from the archive, including the previous review.
-  const commonGuidance =
-    typeof guide?.body === "string" ? guide.body : template.bytes("data/code-review.md");
   mkdirSync(output, { mode: 0o700 });
   try {
-    copyRecipe(template, output);
+    mkdirSync(join(output, "data"));
+    let recipeOptions: object;
+    if (template) {
+      copyRecipe(template, output);
+      const settings = template.json("data/origin.json");
+      const guide = array(captured.seed.prepared.guidance)
+        .map(object)
+        .find((row) => typeof row?.path === "string" && row.path.endsWith("/code-review/SKILL.md"));
+      writeFileSync(
+        join(output, "data", "code-review.md"),
+        typeof guide?.body === "string" ? guide.body : template.bytes("data/code-review.md"),
+        { flag: "wx" },
+      );
+      recipeOptions = {
+        codexModel: requiredString(settings?.codexModel, "recipe Codex model in data/origin.json"),
+        reasoningEffort: requiredString(
+          settings?.reasoningEffort,
+          "recipe reasoning effort in data/origin.json",
+        ),
+      };
+    } else {
+      writeBuiltinRuntime(output);
+      recipeOptions = builtin!;
+    }
     const fixture = join(output, task.fixture);
     for (const file of captured.files) {
       const path = join(fixture, "project", file.path);
@@ -247,7 +322,6 @@ export function importOcrBench(
       previousRequirements: captured.seed.previous.requirements,
       paths: captured.overlay.map((row) => row.path),
     });
-    writeFileSync(join(output, "data", "code-review.md"), commonGuidance, { flag: "wx" });
     writeFileSync(join(output, "data", "context.md"), captured.context, { flag: "wx" });
     jsonFile(join(output, "data", "origin.json"), {
       base: captured.evidence.gitBase.commit,
@@ -260,10 +334,16 @@ export function importOcrBench(
       previousRequirements: captured.seed.previous.requirements,
       requirements: captured.seed.current.requirements,
       inputs: captured.overlay,
-      codexModel,
-      reasoningEffort,
+      ...recipeOptions,
     });
-    writeFileSync(join(output, "bench.json"), template.bytes("bench.json"), { flag: "wx" });
+    if (template)
+      writeFileSync(join(output, "bench.json"), template.bytes("bench.json"), { flag: "wx" });
+    else
+      jsonFile(join(output, "bench.json"), {
+        schemaVersion: 1,
+        name: "ocr-archive",
+        tasks: [builtinTask],
+      });
     loadBench(output);
     jsonFile(join(output, HANDOFF), preview);
   } catch (error) {
@@ -311,7 +391,7 @@ export function replayOcrBench(benchDir: string, archives: string[]) {
   if (canonical(overlay) !== canonical(expected))
     throw new Error("OCR bench starting overlay differs from its import");
   const cases = archives.map((path) => {
-    const source = capture(path);
+    const source = capture(path, true);
     if (source.taskIdentity !== handoff.taskIdentity)
       throw new Error(`OCR archive does not match the bench task inputs: ${source.archive.root}`);
     return source.archive.root;

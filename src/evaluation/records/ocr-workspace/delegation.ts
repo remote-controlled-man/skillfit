@@ -90,9 +90,14 @@ function readCalls(archive: Archive, project: string | null): Call[] {
   });
 }
 
-function rawCommands(archive: Archive, project: string | null) {
-  const raw = archive.text(TRANSCRIPT);
-  if (!raw) throw new Error(`Missing or unreadable ${TRANSCRIPT}`);
+function rawCommands(
+  archive: Archive,
+  project: string | null,
+  native: boolean,
+  transcript: string,
+) {
+  const raw = archive.text(transcript);
+  if (!raw) throw new Error(`Missing or unreadable ${transcript}`);
   const lines = raw.trimEnd().split("\n").map(readJson);
   if (
     lines[0]?.type !== "thread.started" ||
@@ -105,7 +110,7 @@ function rawCommands(archive: Archive, project: string | null) {
         line.type === "turn.failed",
     )
   )
-    throw new Error(`Incomplete Codex turn in ${TRANSCRIPT}`);
+    throw new Error(`Incomplete Codex turn in ${transcript}`);
 
   // Match the archived wrapper command, never content printed by another tool.
   const wrapper = project ? `${posix.dirname(project)}/bin/ocr` : null;
@@ -115,7 +120,7 @@ function rawCommands(archive: Archive, project: string | null) {
     const item = object(entry?.item);
     if (item?.type !== "command_execution") continue;
     const { command, id, exit_code, aggregated_output } = item;
-    const location = `${TRANSCRIPT}#L${i + 1}`;
+    const location = `${transcript}#L${i + 1}`;
     if (typeof command !== "string" || typeof id !== "string")
       throw new Error(`Incomplete command record at ${location}`);
     if (entry?.type === "item.started") started.set(id, command);
@@ -123,24 +128,37 @@ function rawCommands(archive: Archive, project: string | null) {
     if (started.get(id) !== command)
       throw new Error(`Missing matching command start for ${location}`);
     started.delete(id);
-    const action = /(?:^|[\s'"])(?:[^\s'"]*\/)?ocr\s+delegate\s+(preview|rule)(?=[\s'"]|$)/.exec(
-      command,
-    )?.[1];
-    if (action !== "preview" && action !== "rule") continue;
-    if (
-      (wrapper && !command.includes(wrapper)) ||
-      typeof exit_code !== "number" ||
-      typeof aggregated_output !== "string"
-    )
-      throw new Error(`Unverifiable OCR command at ${location}`);
-    result.push({ action, exitCode: exit_code, stdout: aggregated_output, location });
+    const actions = [
+      ...command.matchAll(
+        /(?:^|[\s'"])(?:[^\s'"]*\/)?ocr\s+delegate\s+(preview|rule)(?=[\s'"]|$)/g,
+      ),
+    ];
+    for (const [, action] of native ? actions : actions.slice(0, 1)) {
+      if (action !== "preview" && action !== "rule") continue;
+      if (
+        (!native && wrapper && !command.includes(wrapper)) ||
+        typeof exit_code !== "number" ||
+        typeof aggregated_output !== "string"
+      )
+        throw new Error(`Unverifiable OCR command at ${location}`);
+      result.push({ action, exitCode: exit_code, stdout: aggregated_output, location });
+    }
   }
-  if (started.size) throw new Error(`Unfinished command in ${TRANSCRIPT}`);
+  if (started.size) throw new Error(`Unfinished command in ${transcript}`);
   return result;
 }
 
-export function readDelegation(archive: Archive, project: string | null): Delegation {
+export function delegationTranscript(native: boolean): string {
+  return native ? "_transcript.jsonl" : TRANSCRIPT;
+}
+
+export function readDelegation(
+  archive: Archive,
+  project: string | null,
+  native = false,
+): Delegation {
   const result: Delegation = { setup: [], model: [], rounds: null, unpaired: 0 };
+  const transcript = delegationTranscript(native);
   try {
     const calls = readCalls(archive, project);
     result.setup = calls
@@ -148,9 +166,9 @@ export function readDelegation(archive: Archive, project: string | null): Delega
       .map((call) => call.location);
     const model = calls.filter((call) => call.phase === "model");
     result.model = model.map((call) => call.location);
-    const commands = rawCommands(archive, project);
+    const commands = rawCommands(archive, project, native, transcript);
     if (commands.length !== model.length)
-      throw new Error(`OCR command count differs between ${TRANSCRIPT} and ${EVENTS}/`);
+      throw new Error(`OCR command count differs between ${transcript} and ${EVENTS}/`);
     const rounds: Round[] = [];
     let successful = 0;
     let preview: { fingerprint: string; payload: Fields; evidence: string[] } | undefined;
@@ -185,8 +203,8 @@ export function readDelegation(archive: Archive, project: string | null): Delega
     result.unpaired = successful - 2 * rounds.length;
   } catch (error) {
     result.problem = error instanceof Error ? error.message : "Unavailable OCR execution evidence";
-    if (archive.text(TRANSCRIPT) === undefined && !result.problem.includes(TRANSCRIPT))
-      result.problem += `; missing or unreadable ${TRANSCRIPT}`;
+    if (archive.text(transcript) === undefined && !result.problem.includes(transcript))
+      result.problem += `; missing or unreadable ${transcript}`;
   }
   return result;
 }

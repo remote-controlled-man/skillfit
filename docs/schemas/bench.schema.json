@@ -80,6 +80,7 @@
           "type": "object",
           "required": ["question", "expectation", "tool", "rules"],
           "properties": {
+            "runtime": { "const": "ocr-archive" },
             "question": { "type": "string", "minLength": 1 },
             "expectation": { "type": "string", "minLength": 1 },
             "tool": {

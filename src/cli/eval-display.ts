@@ -284,10 +284,30 @@ export function evaluationPlanLines(resolved: ResolvedEvalInputs): string[] {
     for (const row of workflow) {
       log(`- ${row.taskId}: ${row.question}`);
       log(`  Expectation: ${row.expectation}`);
-      log(`  Tool: ${row.tool.command} ${row.tool.version} (required version)`);
+      log(
+        row.toolSha256
+          ? `  Tool: ${row.tool.command} (required SHA-256 ${row.toolSha256})`
+          : `  Tool: ${row.tool.command} ${row.tool.version} (required version)`,
+      );
+      if (row.functionalCommand)
+        log(`  Functional command argv: ${JSON.stringify(row.functionalCommand)}`);
+      if (row.functionalCommandCheck === "executable-only")
+        log(
+          "  Functional preflight: checked executable availability only. Functional result pending.",
+        );
+      else if (row.functionalCommandCheck === "deferred")
+        log(
+          "  Functional preflight: relative executable will be resolved in the delivered project. Functional result pending.",
+        );
+      else if (row.functionalCommandCheck === "unavailable")
+        log("  Functional preflight: executable unavailable. Functional result pending.");
       log(
         `  Evidence: _transcript.jsonl, final workspace, rules ${row.fixture}/${row.rules}${row.previousReview ? `, prior review ${row.fixture}/${row.previousReview}` : ""}`,
       );
+      if (row.runtime === "ocr-archive")
+        log(
+          "  OCR evidence: local delegate events, final file SHA-256, and the restored prior review receipt.",
+        );
       log(`  ${row.capture === "unavailable" ? "Unavailable" : "Capture"}: ${row.reason}`);
     }
   }

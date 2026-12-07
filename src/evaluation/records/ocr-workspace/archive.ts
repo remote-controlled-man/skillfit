@@ -49,6 +49,20 @@ export function safeRelative(path: string): boolean {
   );
 }
 
+export function safeProjectFile(path: string): boolean {
+  return (
+    safeRelative(path) &&
+    path
+      .split("/")
+      .every(
+        (part) =>
+          ![".git", ".codex", ".agents", ".scratch"].includes(part.toLowerCase()) &&
+          !/[<>:"|?*\x00-\x1f]/.test(part) &&
+          !/[ .]$/.test(part),
+      )
+  );
+}
+
 export class Archive {
   constructor(readonly root: string) {}
 
@@ -177,22 +191,22 @@ function gitEntries(output: string) {
     });
 }
 
-export function snapshot(archive: Archive): Worktree {
+export function snapshot(archive: Archive, startingCommit?: string): Worktree {
   const run = archiveGit(archive);
   const git = (...args: string[]) => run(...args).toString("utf8");
-  const base = git("rev-parse", "--verify", "HEAD").trim();
-  const head = gitTree(run, base);
+  const base = startingCommit ?? git("rev-parse", "--verify", "HEAD").trim();
+  const baseFiles = gitTree(run, base);
   const index = new Map(gitEntries(git("ls-files", "--stage", "-z")));
   const untracked = git("ls-files", "--others", "--exclude-standard", "-z")
     .split("\0")
     .filter(Boolean);
-  const paths = [...new Set([...head.keys(), ...index.keys(), ...untracked])]
+  const paths = [...new Set([...baseFiles.keys(), ...index.keys(), ...untracked])]
     .filter(inspectable)
     .sort();
   const files: FileEvidence[] = [];
   let required: boolean | null = false;
   for (const path of paths) {
-    const original = head.get(path);
+    const original = baseFiles.get(path);
     let bytes: Buffer | undefined;
     let executable = false;
     try {

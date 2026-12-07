@@ -10,7 +10,7 @@ export async function runVerifier(
   command: string,
   runDir: string,
   timeoutSeconds?: number,
-  mode: "paired" | "trigger" = "paired",
+  mode: "paired" | "trigger" | "replay" = "paired",
 ): Promise<ProcessResult> {
   const timeoutMs = parseVerifierTimeoutSeconds(timeoutSeconds) * 1000;
   let tokens: string[];

@@ -92,7 +92,7 @@ async function main(): Promise<void> {
   if (command === "bench" && ["import-ocr", "replay-ocr"].includes(positionals[1] ?? "")) {
     const [, action, first, ...others] = positionals;
     const importing = action === "import-ocr";
-    const allowed = importing ? ["dry-run", "yes", "json", "template"] : ["json"];
+    const allowed = importing ? ["dry-run", "yes", "json", "template", "verifier-cmd"] : ["json"];
     for (const [flag, value] of Object.entries(values)) {
       if (value !== false && value !== undefined && !allowed.includes(flag))
         throw new Error(`--${flag} is unsupported by bench ${action}`);
@@ -100,13 +100,14 @@ async function main(): Promise<void> {
     if (!first || !others.length || (importing && others.length !== 1))
       throw new Error(
         importing
-          ? "Usage: skillfit bench import-ocr <run-dir> <new-bench> [--template <trusted-bench>] [--dry-run | --yes] [--json]"
+          ? "Usage: skillfit bench import-ocr <run-dir> <new-bench> [--verifier-cmd <command> | --template <trusted-bench>] [--dry-run | --yes] [--json]"
           : "Usage: skillfit bench replay-ocr <bench> <run-dir>... [--json]",
       );
     if (values.yes && values["dry-run"]) throw new Error("Choose --dry-run or --yes");
     if (importing) {
       const plan = importOcrBench(first, others[0]!, {
         template: values.template,
+        verifierCommand: values["verifier-cmd"],
         apply: values.yes,
       });
       if (values.json) console.log(JSON.stringify(plan, null, 2));
@@ -122,7 +123,13 @@ async function main(): Promise<void> {
         for (const guidance of plan.rules.guidance)
           console.log(`  Prior guidance: ${guidance.recordedPath} from ${guidance.source}`);
         console.log(`Prior review: ${plan.priorReview.receipt} via ${plan.priorReview.seed}`);
-        console.log(`Trusted recipe: ${plan.template ?? "choose with --template before applying"}`);
+        console.log(
+          `Recipe: ${plan.template === "builtin" ? "built-in OCR template" : plan.template}`,
+        );
+        if (plan.template === "builtin")
+          console.log(
+            `Functional verifier: ${plan.verifierCommand ?? "required with --verifier-cmd before applying"}`,
+          );
         console.log("Model calls: 0");
       }
     } else {

@@ -19,7 +19,16 @@ export const PRIOR_EVIDENCE = [
   `${GATE}/receipt.json`,
 ];
 
-interface Policy {
+export function readTrialBase(archive: Archive): string {
+  // The harness records the trial's initial commit outside the delivered project.
+  const seed = PRIOR_EVIDENCE[0]!;
+  const base = object(archive.json(seed)?.snapshot)?.base;
+  if (typeof base !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base))
+    throw new Error(`Missing or invalid starting Git baseline in ${seed} (snapshot.base).`);
+  return base;
+}
+
+export interface Policy {
   requirements: string;
   reviewer: "ocr";
   binarySha256: string;
@@ -62,7 +71,7 @@ function policy(value: Fields | undefined): Policy | undefined {
   };
 }
 
-function identity(
+export function reviewIdentity(
   root: string,
   base: string,
   files: unknown[],
@@ -86,6 +95,23 @@ function guidanceDigests(rule: Policy, read: (path: string) => string | undefine
       if (!digest) throw new Error(`Missing or inconsistent review guidance ${path}`);
       return [path, digest];
     }),
+  );
+}
+
+export function reviewReceiptMatches(
+  receipt: Fields,
+  fingerprint: string,
+  paths: readonly unknown[],
+) {
+  const reviewed = array(receipt.files).map(object);
+  return (
+    receipt.fingerprint === fingerprint &&
+    receipt.status === "reviewed" &&
+    receipt.reviewer === "ocr" &&
+    typeof receipt.requirementsAssessment === "string" &&
+    !!receipt.requirementsAssessment.trim() &&
+    canonical([...paths].sort()) === canonical(reviewed.map((item) => item?.path).sort()) &&
+    reviewed.every((item) => typeof item?.assessment === "string" && Array.isArray(item.findings))
   );
 }
 
@@ -118,10 +144,9 @@ function verifySeed(
     })
   )
     throw new Error("Missing original file hashes in seed.json");
-  const bound = identity(root, saved.base, files, previous, digests);
+  const bound = reviewIdentity(root, saved.base, files, previous, digests);
   const fingerprint = sha256(canonical(bound));
   const paths = files.map((entry) => object(entry)?.path);
-  const reviewed = array(receipt.files).map(object);
   const matches = (record: Fields) =>
     Object.entries(bound).every(([key, value]) => canonical(record[key]) === canonical(value));
   if (
@@ -131,21 +156,15 @@ function verifySeed(
     seed.fingerprint !== fingerprint ||
     saved.fingerprint !== fingerprint ||
     prepared.fingerprint !== fingerprint ||
-    receipt.fingerprint !== fingerprint ||
-    receipt.status !== "reviewed" ||
-    receipt.reviewer !== "ocr" ||
+    !reviewReceiptMatches(receipt, fingerprint, paths) ||
     receipt.preparationSha256 !== sha256(canonical(prepared)) ||
-    canonical(seed.receipt) !== canonical(receipt) ||
-    typeof receipt.requirementsAssessment !== "string" ||
-    !receipt.requirementsAssessment.trim() ||
-    canonical([...paths].sort()) !== canonical(reviewed.map((item) => item?.path).sort()) ||
-    reviewed.some((item) => typeof item?.assessment !== "string" || !Array.isArray(item.findings))
+    canonical(seed.receipt) !== canonical(receipt)
   )
     throw new Error("seed.json, prepared.json and receipt.json do not bind the same prior review");
   return { fingerprint, rulesIdentity: bound.rulesIdentity };
 }
 
-export function readArchivedReviewSeed(archive: Archive) {
+export function readArchivedReviewSeed(archive: Archive, taskMatchOnly = false) {
   const [seedPath, policyPath, preparedPath, receiptPath] = PRIOR_EVIDENCE as [
     string,
     string,
@@ -157,10 +176,18 @@ export function readArchivedReviewSeed(archive: Archive) {
     if (!value) throw new Error(`Missing or unreadable ${path}`);
     return value;
   };
-  const seed = read(seedPath);
   const previous = policy(read(policyPath));
   const prepared = read(preparedPath);
-  const receipt = read(receiptPath);
+  const savedSeed = archive.json(seedPath);
+  const receipt =
+    archive.json(receiptPath) ?? (taskMatchOnly ? object(savedSeed?.receipt) : undefined);
+  if (!receipt) throw new Error(`Missing or unreadable ${receiptPath}`);
+  const seed =
+    savedSeed ??
+    (taskMatchOnly
+      ? { snapshot: prepared, fingerprint: prepared.fingerprint, receipt }
+      : undefined);
+  if (!seed) throw new Error(`Missing or unreadable ${seedPath}`);
   const current = policy(read(FINAL_POLICY));
   const root = object(seed.snapshot)?.root;
   if (
@@ -211,7 +238,7 @@ export function priorReview(archive: Archive, final: Worktree | undefined): Prio
         return;
       }
     });
-    const finalIdentity = identity(root, final.base, final.files, policyNow, digests);
+    const finalIdentity = reviewIdentity(root, final.base, final.files, policyNow, digests);
     result.finalFingerprint = sha256(canonical(finalIdentity));
     const missing = PRIOR_EVIDENCE.filter((_, i) => ![seed, previousRaw, prepared, receipt][i]);
     if (missing.length) throw new Error(`Missing or unreadable ${missing.join(", ")}`);
