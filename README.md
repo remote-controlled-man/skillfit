@@ -43,13 +43,13 @@ The statistical quality verdict was `inconclusive`. One pair shows the cost diff
 With Node.js 22+ and the Codex CLI, have both complete Skill directories ready. The versions must differ and declare the same `name` in `SKILL.md`. Set `fix_sha` to a real fix commit in `./project` that includes the regression tests. Save the original task request in `./issue.md`.
 
 ```bash
-npx skillfit@0.16.4 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
+npx skillfit@0.16.5 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
 ```
 
 Review the plan, then replace `--dry-run` with `--yes` to create `./comparison` and run the local checks. The verifier defaults to `node --test`. Preparation makes zero model calls. Next, preview the generated evaluation.
 
 ```bash
-npx skillfit@0.16.4 eval --request ./comparison/request.json --dry-run
+npx skillfit@0.16.5 eval --request ./comparison/request.json --dry-run
 ```
 
 Check `plan.evaluation.agentPreflight.status` and the two-invocation ceiling, one run per version. If preflight flags a globally installed copy, use a separate agent profile where that Skill is absent. [Preparing a clean comparison](docs/guides/first-real-eval.md#4-prepare-a-real-comparison)
@@ -57,7 +57,7 @@ Check `plan.evaluation.agentPreflight.status` and the two-invocation ceiling, on
 When you are ready to spend, replace `--dry-run` with `--plan-sha` followed by `plan.sha256` from a fresh preview. Then read the report for the adoption decision, task outcomes, and costs.
 
 ```bash
-npx skillfit@0.16.4 report eval ./comparison/runs/revision-001
+npx skillfit@0.16.5 report eval ./comparison/runs/revision-001
 ```
 
 This first pair can surface a regression or a cost increase. Eligibility to adopt requires independent validation. [Preparation, spending limits, and validation](docs/reference/eval-component.md#prepare-a-first-revision-comparison)
@@ -67,9 +67,9 @@ This first pair can surface a regression or a cost increase. Eligibility to adop
 No agent CLI, no login, no model calls. These read the benches shipped inside the package and take a few seconds:
 
 ```bash
-npx skillfit@0.16.4 bench check code-review
-npx skillfit@0.16.4 bench self-test code-review --suite existing-mock-arms --runs-root ./runs --run-group controls-001 --yes
-npx skillfit@0.16.4 report eval ./runs/controls-001/existing-mock-arms
+npx skillfit@0.16.5 bench check code-review
+npx skillfit@0.16.5 bench self-test code-review --suite existing-mock-arms --runs-root ./runs --run-group controls-001 --yes
+npx skillfit@0.16.5 report eval ./runs/controls-001/existing-mock-arms
 ```
 
 <p align="center">
@@ -89,7 +89,7 @@ Paired eval defaults to **5 trials per condition**: 8 tasks require 80 agent exe
 ## Install
 
 ```bash
-npx skillfit@0.16.4 --help
+npx skillfit@0.16.5 --help
 ```
 
 Requires Node.js 22+. The CLI help runs locally once npm has resolved the package. [Choose your build](docs/README.md#choose-your-build) covers package and source versions, availability checks, and older releases.
@@ -128,10 +128,10 @@ The instructions the agent should follow.
 Then scaffold a case and preview an evaluation:
 
 ```bash
-npx skillfit@0.16.4 bench init my-bench --kind command --dry-run
-npx skillfit@0.16.4 bench init my-bench --kind command --yes
-npx skillfit@0.16.4 bench check ./my-bench --json
-npx skillfit@0.16.4 eval ./my-skill --bench ./my-bench --mode installed --agent codex --trials 1 --max-calls 2 --runs-root ./runs --run-group first-eval --json --dry-run
+npx skillfit@0.16.5 bench init my-bench --kind command --dry-run
+npx skillfit@0.16.5 bench init my-bench --kind command --yes
+npx skillfit@0.16.5 bench check ./my-bench --json
+npx skillfit@0.16.5 eval ./my-skill --bench ./my-bench --mode installed --agent codex --trials 1 --max-calls 2 --runs-root ./runs --run-group first-eval --json --dry-run
 ```
 
 Replace the teaching fixture, prompt, verifier and oracle before measuring benefit. The preview declares two calls and makes none. Inspect `plan.evaluation.agentPreflight.status`; login remains unknown offline. Keep cases and runs in separate directories. Continue with [your first real evaluation](docs/guides/first-real-eval.md).
@@ -176,7 +176,7 @@ Build that checkout once:
 ```bash
 git clone https://github.com/remote-controlled-man/skillfit.git
 cd skillfit
-git switch --detach 03c795262d481f979b877b0f385b791268d995da
+git switch --detach 1dac5285e288b2448b7cf35e5ddf4885e90da6d3
 npm ci
 npm run build
 node dist/cli.js --help
@@ -187,7 +187,7 @@ node dist/cli.js eval skills/skillfit --bench code-review --agent codex --dry-ru
 node dist/cli.js install --agent codex --dry-run
 ```
 
-The detached commit includes OCR bench import and offline replay. Building it prints the pre-release version, 0.16.3.
+The detached commit includes the built-in OCR template, fixed Git baseline and shared preflight. Building it prints 0.16.4.
 For development on your own checkout, follow
 [CONTRIBUTING.md](https://github.com/remote-controlled-man/skillfit/blob/main/CONTRIBUTING.md).
 
@@ -343,16 +343,16 @@ See the [original study records](https://github.com/remote-controlled-man/skillf
 `report` and `doctor` read this machine and do not call a model.
 
 ```bash
-npx skillfit@0.16.4 report
-npx skillfit@0.16.4 doctor
-npx skillfit@0.16.4 doctor --json
-npx skillfit@0.16.4 doctor --strict
+npx skillfit@0.16.5 report
+npx skillfit@0.16.5 doctor
+npx skillfit@0.16.5 doctor --json
+npx skillfit@0.16.5 doctor --strict
 ```
 
 The JSON output is a `skillfit.doctor-report` [version-1 document](docs/schemas/doctor-report.schema.json) with Agent detection, Rules/Skills/MCP checks and matching summary counts. Findings remain advisory and exit 0 by default; `--strict` explicitly exits 1 when a FAIL exists, while an unknown Agent exits 2. Every doctor mode stays read-only: no model call, MCP connection or configuration write is performed.
 
 ```console
-$ npx skillfit@0.16.4 report --agent codex
+$ npx skillfit@0.16.5 report --agent codex
 
 codex — 280 session(s), 280 transcript(s)
   skill                          FIRES  SESSIONS  LAST SEEN

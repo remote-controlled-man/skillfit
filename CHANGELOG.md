@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.16.5 — Bundle the OCR archive template (2026-12-08)
+
+- Import a supported OCR archive with a functional command using the built-in
+  template. Keep `--template` for custom recipes.
+- Keep OCR review scope tied to the trial's starting Git commit, including when
+  the delivery is staged or committed.
+- Validate the same recipe inputs in dry-run and execution. Report missing inputs
+  up front and show when only executable availability has been checked.
+
 ## 0.16.4 — Draft and replay a bench from OCR archives (2026-12-06)
 
 - Preview the prepared Git baseline, original prompt, untracked inputs, project rules
