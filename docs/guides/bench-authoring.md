@@ -74,7 +74,8 @@ format does not recover a separate pre-run index. The supported overlay contains
 ordinary UTF-8 additions and modifications. Missing or inconsistent evidence
 blocks the draft instead of substituting the final worktree.
 
-The built-in template takes one project-specific input, `--verifier-cmd`. Use
+The built-in template ships in npm 0.16.5 and takes one project-specific input,
+`--verifier-cmd`. Use
 a command you trust that fails when the task's functional requirements are not
 met. Skillfit runs it against a copy of the delivered files with its arguments
 passed directly, without a shell or Git metadata. Use a trusted script if the check needs
