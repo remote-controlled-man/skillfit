@@ -84,7 +84,8 @@ generated bench with `bench check`. The template does not include a reference
 solution, so the check cannot establish that the task is winnable.
 
 With Codex on macOS or Linux and workspace input, the built-in template supports
-installed Skill delivery and [AGENTS.md comparisons](experiment-workflow.md#compare-project-rules-with-an-imported-ocr-bench).
+installed Skill delivery. The current source build adds
+[AGENTS.md comparisons](experiment-workflow.md#compare-project-rules-with-an-imported-ocr-bench).
 It restores the starting overlay and prior review in each disposable project,
 captures local OCR delegate commands and checks final file bytes, including
 untracked tests. Preview and verification measure final files against the

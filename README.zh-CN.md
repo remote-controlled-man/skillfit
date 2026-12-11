@@ -271,6 +271,8 @@ node dist/cli.js eval ./context7-experiment --bench ./my-context7-bench --agent 
 
 先用 `skillfit mcp check` 做服务发现与工具目录检查，不调用工具。再按[规则与 MCP 流程](docs/guides/experiment-workflow.md#rules-and-mcp-overlays)测任务结果。Codex MCP 试验用单次运行的信任覆盖加载临时项目配置，不修改用户配置。
 
+验证 OpenCodeReview（OCR）时，`0.16.5` 已能[把已有记录变成用例并离线回放](docs/guides/bench-authoring.md#draft-a-bench-from-an-ocr-workspace-archive)。构建[包含当前改动的源码](docs/README.md#choose-your-build)后，可以[用同一用例对比两份项目 `AGENTS.md`](docs/guides/experiment-workflow.md#compare-project-rules-with-an-imported-ocr-bench)，也能[查看 Skill 读取为何判为未知](docs/reference/evaluation-reports.md#skill-read-evidence)。
+
 ## 分享实验结果
 
 先查看已有的合成报告，再换成自己运行打印的 manifest 或目录：
