@@ -91,6 +91,14 @@ when required workflow evidence is missing, excluding that pair from the grade
 while preserving its functional result in the workflow section. The runnable
 example is in `benches/contrib/ocr-workflow` in the source checkout.
 
+The comparison summary highlights pairs where both arms failed the required
+workflow or both lack the evidence needed to grade it. It names the task, trial,
+checks and each arm's result. Investigate workflow activation and execution or
+collect the missing evidence before planning more calls. A check that changes
+from passed to failed in a graded pair is shown as a regression, and the reverse
+as an improvement. These observations leave the paired grades, statistical
+verdict and adoption decision unchanged.
+
 ## Frozen measurement scope
 
 Unpublished source records can include optional `measurementScope` v1 in paired,
