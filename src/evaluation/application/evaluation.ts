@@ -8,6 +8,7 @@ import type { RunManifest } from "../measurement/report.js";
 import { runTriggerExperiment, type TriggerManifest } from "../execution/activation.js";
 import { collectInstalledSkillFingerprint } from "../../resources/skill.js";
 import { nativeDiffDescriptor } from "../targets/native-diff.js";
+import { isOcrArchive, trialWorkdir } from "../records/ocr-workspace/layout.js";
 import type { Bench } from "../../bench/contracts.js";
 import type { EvaluationTarget, SkillBundle } from "../../resources/contracts.js";
 import { throwIfCancelled as throwIfEvaluationInterrupted } from "../../shared/cancellation.js";
@@ -66,14 +67,7 @@ function sessionFor(
     workspaces: bench.tasks.flatMap((task) =>
       armNames.flatMap((arm) =>
         Array.from({ length: trials }, (_, i) =>
-          join(
-            runsRoot,
-            runGroup,
-            task.id,
-            arm,
-            `trial-${i + 1}`,
-            ...(task.workflow?.runtime === "ocr-archive" ? ["project"] : []),
-          ),
+          trialWorkdir(join(runsRoot, runGroup, task.id, arm, `trial-${i + 1}`), task.workflow),
         ),
       ),
     ),
@@ -279,7 +273,7 @@ async function executePaired(
         ...(skillInstallDir ? { skillInstallDir, skillSearchDirs } : {}),
         ocrToolPaths: Object.fromEntries(
           (resolved.preview.workflow ?? [])
-            .filter(({ runtime, capture }) => runtime === "ocr-archive" && capture === "available")
+            .filter((workflow) => isOcrArchive(workflow) && workflow.capture === "available")
             .map(({ taskId, toolPath }) => [taskId, toolPath!]),
         ),
         executor: session.wrap(executor, "agent"),

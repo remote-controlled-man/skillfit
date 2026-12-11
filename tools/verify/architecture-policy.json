@@ -227,6 +227,7 @@
         "agents/observation/trigger-contract.js",
         "agents/observation/trigger-observer.js",
         "evaluation/measurement/trigger-summary.js",
+        "evaluation/records/ocr-workspace/layout.js",
         "bench/gates/summary.js",
         "bench/gates/timeout.js",
         "agents/accounting.js",
@@ -330,6 +331,7 @@
       "files": [
         "bench/draft.js",
         "evaluation/records/session.js",
+        "evaluation/records/ocr-workspace/trial.js",
         "evaluation/execution/judge.js",
         "evaluation/execution/paired.js",
         "evaluation/execution/activation.js"

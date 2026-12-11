@@ -150,21 +150,6 @@ type PairedEvaluation = Exclude<
 >;
 type PairedAssessment = Extract<PairedEvaluation, { quality: unknown }>;
 
-function isMissingWorkflowEvidenceError(row: WorkflowSummary, error: string | null): boolean {
-  if (error === null || row.functional === "unknown") return false;
-  // The OCR verifiers exclude missing evidence from the grade via the existing error protocol.
-  const details = row.checks
-    .filter((check) => check.status === "unknown")
-    .map((check) => check.detail);
-  return [
-    "Required workflow evidence is incomplete; see the named checks.",
-    details.join(" ").slice(0, 4096),
-  ].some(
-    (message) =>
-      message && error.startsWith(`verifier failed (VERIFIER_REPORTED_ERROR: ${message}): `),
-  );
-}
-
 function pairedWorkflowObservations(result: PairedAssessment) {
   if (!result.evidence.verified || !result.evidence.workflow?.length) return [];
   const rows = new Map(
@@ -185,8 +170,8 @@ function pairedWorkflowObservations(result: PairedAssessment) {
     const shared = status !== "passed" && status === workflowStatus(treatment) ? status : null;
     const missingEvidenceErrors =
       shared === "unknown"
-        ? Number(isMissingWorkflowEvidenceError(baseline, pair.baseline.error)) +
-          Number(isMissingWorkflowEvidenceError(treatment, pair.treatment.error))
+        ? Number(baseline.missingEvidenceError === true) +
+          Number(treatment.missingEvidenceError === true)
         : 0;
     const changedChecks: typeof pair.changedChecks = [];
     if (pair.graded) {
@@ -358,6 +343,7 @@ function skillReadEvidence(result: PairedAssessment): string[] {
   const issues = {
     "invalid-event": "Malformed or unsupported transcript event",
     "unsupported-command": "Unsupported command for static Skill-read detection",
+    "unconfirmed-skill-read": "Skill read command did not report successful completion",
     "unconfirmed-command-chain": "Command chain did not report successful completion",
     "missing-session-start": "Session start missing",
     "missing-turn-completion": "Turn completion missing",

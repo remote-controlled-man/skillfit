@@ -10,6 +10,7 @@ import {
   object,
   sha256,
 } from "./archive.js";
+import { OCR_PROJECT_DIRECTORY } from "./layout.js";
 
 export const FINAL_POLICY = ".codex/review-policy.json";
 export const PRIOR_EVIDENCE = [
@@ -194,7 +195,7 @@ export function readArchivedReviewSeed(archive: Archive, taskMatchOnly = false) 
     typeof root !== "string" ||
     !posix.isAbsolute(root) ||
     posix.normalize(root) !== root ||
-    posix.basename(root) !== "project"
+    posix.basename(root) !== OCR_PROJECT_DIRECTORY
   )
     throw new Error(`Invalid original project root in ${seedPath}`);
   if (!previous || !current)
@@ -213,7 +214,7 @@ export function priorReview(archive: Archive, final: Worktree | undefined): Prio
     typeof recordedRoot === "string" &&
     posix.isAbsolute(recordedRoot) &&
     posix.normalize(recordedRoot) === recordedRoot &&
-    posix.basename(recordedRoot) === "project"
+    posix.basename(recordedRoot) === OCR_PROJECT_DIRECTORY
       ? recordedRoot
       : null;
   const result: PriorReview = {

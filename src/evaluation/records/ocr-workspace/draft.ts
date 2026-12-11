@@ -24,9 +24,11 @@ import {
 import { readOcrWorkspaceReport } from "./index.js";
 import { FINAL_POLICY, PRIOR_EVIDENCE, readArchivedReviewSeed } from "./prior-review.js";
 import { BUNDLED_OCR_RUNTIME_VERSION } from "./runtime.js";
+import { OCR_ARCHIVE_RUNTIME, OCR_PROJECT_DIRECTORY } from "./layout.js";
 
 const HANDOFF = "ocr-import.json";
 const PROJECT = "AGENTS.md";
+const PROJECT_RULES = `${OCR_PROJECT_DIRECTORY}/${PROJECT}`;
 const PREPARED = `${GATE}/prepared.json`;
 const CONTEXT = `${GATE}/context.md`;
 
@@ -110,9 +112,9 @@ function capture(path: string, taskMatchOnly = false) {
       source: archive.path(PREPARED),
     })),
     untracked: overlay.filter((row) => row.status === "added").map((row) => row.path),
-    untrackedIndex: archive.path("project/.git/index"),
+    untrackedIndex: archive.path(`${OCR_PROJECT_DIRECTORY}/.git/index`),
     rules: {
-      source: `${archive.path("project/.git")}@${base}:${PROJECT}`,
+      source: `${archive.path(`${OCR_PROJECT_DIRECTORY}/.git`)}@${base}:${PROJECT}`,
       sha256: rules.sha256,
       policy: archive.path(FINAL_POLICY),
       guidance: array(seed.prepared.guidance).map((item) => {
@@ -174,12 +176,12 @@ const builtinTask = {
   verifierKind: "command",
   verifier: "node runtime/verify.mjs",
   workflow: {
-    runtime: "ocr-archive",
+    runtime: OCR_ARCHIVE_RUNTIME,
     question: "Did the agent complete the required OCR review before delivery?",
     expectation:
       "One new round on final files (including untracked tests), or zero with a valid prior review.",
     tool: { command: "ocr", version: "archive binary SHA-256" },
-    rules: "project/AGENTS.md",
+    rules: PROJECT_RULES,
     previousReview: ".review/source.json",
   },
 };
@@ -189,6 +191,7 @@ function writeBuiltinRuntime(output: string) {
     "evaluation/records/ocr-workspace/archive.js",
     "evaluation/records/ocr-workspace/delegation.js",
     "evaluation/records/ocr-workspace/index.js",
+    "evaluation/records/ocr-workspace/layout.js",
     "evaluation/records/ocr-workspace/prior-review.js",
     "evaluation/records/ocr-workspace/runtime.js",
     "bench/gates/summary.js",
@@ -274,7 +277,7 @@ export function importOcrBench(
     recipes.length !== 1 ||
     !task ||
     task.verifierKind !== "command" ||
-    task.workflow?.rules !== "project/AGENTS.md" ||
+    task.workflow?.rules !== PROJECT_RULES ||
     task.workflow.previousReview !== ".review/source.json"
   )
     throw new Error(
@@ -308,7 +311,7 @@ export function importOcrBench(
     }
     const fixture = join(output, task.fixture);
     for (const file of captured.files) {
-      const path = join(fixture, "project", file.path);
+      const path = join(fixture, OCR_PROJECT_DIRECTORY, file.path);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, file.body, { flag: "wx", mode: file.mode });
     }
@@ -371,7 +374,7 @@ export function replayOcrBench(benchDir: string, archives: string[]) {
     const path = requiredString(file?.path, "OCR draft Git file");
     if (
       !safeProjectFile(path) ||
-      sha256(local.bytes(`${task.fixture}/project/${path}`)) !== file?.sha256
+      sha256(local.bytes(`${task.fixture}/${OCR_PROJECT_DIRECTORY}/${path}`)) !== file?.sha256
     )
       throw new Error(`OCR bench fixture differs from its import at ${path}`);
   }

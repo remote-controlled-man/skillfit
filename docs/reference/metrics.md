@@ -168,6 +168,9 @@ authentication have not been machine-verified. Codex observes a literal `SKILL.m
   directory alias). Drive-qualified Windows paths may contain literal 8.3 names such as `RUNNER~1`;
   home expansion remains unsupported. With POSIX `&&` chains, each command must be recognized and
   the completed command event must record exit code zero. Quoted `&&` stays inside its argument.
+  In the current source build, an explicit standalone read failure also leaves
+  the observation unknown unless another event confirms the read. Older events
+  that omit completion fields keep their standalone-read interpretation.
   The metric records command evidence. Model loading and compliance require separate evidence.
   Echo, comments and search mentions cannot establish a read. Unfinished commands, failed chains,
   unsupported shell expressions, expansions, directory changes, parent traversal through potentially

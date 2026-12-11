@@ -125,7 +125,7 @@ test("workflow dry run identifies selected expectations, evidence and unsupporte
 async function workflowReport(
   t: TestContext,
   statuses: readonly [string, string],
-  options: { reportedError?: string; independentGrade?: boolean } = {},
+  options: { reportedError?: string; errorReason?: string; independentGrade?: boolean } = {},
 ) {
   const f = await setup(t);
   const task = f.raw.tasks[0];
@@ -156,7 +156,8 @@ const grade = passed && (${options.independentGrade === true} || status !== 'fai
 console.log(JSON.stringify({ passed: grade, checks, workflow }));
 const error = ${JSON.stringify(options.reportedError ?? null)};
 if (status === 'unknown' && error)
-  console.log(JSON.stringify({schemaVersion:1, kind:'skillfit.verifier-error', message:error}));
+  console.log(JSON.stringify({schemaVersion:1, kind:'skillfit.verifier-error', message:error,
+    reason:${JSON.stringify(options.errorReason)}}));
 process.exitCode = grade ? 0 : 1;`,
     ),
   );
@@ -231,6 +232,17 @@ test("a separate verifier error keeps recovery ahead of workflow advice", async 
   assert.match(report, /Next: inspect the execution\/verifier errors/);
   assert.match(report, /Execution\/verifier errors B\/T: 1\/1/);
   assert.match(report, /execution.*Missing command transcript/);
+});
+
+test("the saved report uses the verifier reason when evidence error wording changes", async (t) => {
+  const f = await workflowReport(t, ["unknown", "unknown"], {
+    reportedError: "This delivery needs more evidence to finish grading.",
+    errorReason: "workflow-evidence-missing",
+  });
+  const report = await f.report();
+  assert.match(report, /Next: collect missing workflow evidence/);
+  assert.match(report, /\| example-task \/ treatment 1 \| Passed \| Unknown \| Unknown \|/);
+  assert.match(report, /Execution\/verifier errors B\/T: 1\/1/);
 });
 
 test("paired workflow keeps direction and an independent cost warning", async (t) => {

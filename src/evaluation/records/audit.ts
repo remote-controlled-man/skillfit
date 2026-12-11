@@ -31,9 +31,15 @@ import { record } from "../../shared/json.js";
 import { costChanges, type EvidenceAudit } from "./assess.js";
 import { sha256File, sha256Text } from "../../shared/hash.js";
 import { collectInstalledSkillTarget } from "../targets/skill.js";
-import { runVerifier } from "../../bench/gates/verifier.js";
+import { runVerifier, sealedVerifierErrorReason } from "../../bench/gates/verifier.js";
 import { summarizeJudge } from "../measurement/judge-protocol.js";
-import { parseVerifierSummary, verdictFromOutput } from "../../bench/gates/summary.js";
+import {
+  WORKFLOW_EVIDENCE_MISSING,
+  parseVerifierSummary,
+  verdictFromOutput,
+  workflowStatus,
+  type WorkflowSummary,
+} from "../../bench/gates/summary.js";
 import type { Bench } from "../../bench/contracts.js";
 import { parseEvalReport } from "./manifest.js";
 import { pairConditions, type PairOrder } from "../measurement/paired-contract.js";
@@ -54,6 +60,7 @@ import {
 } from "../measurement/judge-protocol.js";
 import { summarizeInvocationCosts } from "../measurement/invocation-costs.js";
 import type { BudgetCallIdentity } from "../execution/budget.js";
+import { isOcrArchive, recordedTrialLocation, trialWorkdir } from "./ocr-workspace/layout.js";
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -69,9 +76,27 @@ function member(root: string, path: string): string {
   return file;
 }
 
-function relativeAgentWorkdir(workdir: unknown): string {
-  const parts = String(workdir).split(/[\\/]/);
-  return parts.slice(parts.at(-1) === "project" ? -4 : -3).join("/");
+function isMissingWorkflowEvidenceError(
+  row: WorkflowSummary,
+  error: string | null,
+  verifierLog: string,
+): boolean {
+  if (error === null || row.functional === "unknown" || workflowStatus(row) !== "unknown")
+    return false;
+  const reason = sealedVerifierErrorReason(verifierLog);
+  if (reason !== undefined) return reason === WORKFLOW_EVIDENCE_MISSING;
+
+  // Receipts from older verifiers recorded this condition only as prose.
+  const legacyDetails = row.checks
+    .filter(({ status }) => status === "unknown")
+    .map(({ detail }) => detail);
+  return [
+    "Required workflow evidence is incomplete; see the named checks.",
+    legacyDetails.join(" ").slice(0, 4096),
+  ].some(
+    (message) =>
+      message && error.startsWith(`verifier failed (VERIFIER_REPORTED_ERROR: ${message}): `),
+  );
 }
 
 function receipt(value: unknown): CostObservation & Record<string, unknown> {
@@ -143,7 +168,7 @@ function pairedSkillReadEvidence(
     if (event.event === "finished" || event.event === "failed")
       terminals.set(event.call, event.event);
     if (event.event === "started" && event.role === "agent" && typeof event.workdir === "string") {
-      const trial = relativeAgentWorkdir(event.workdir).replace(/\/project$/, "");
+      const { trialDir: trial } = recordedTrialLocation(event.workdir);
       calls.set(trial, calls.has(trial) ? null : event);
     }
   }
@@ -469,7 +494,7 @@ export async function auditEvaluation(
         const pair: Record<string, CostObservation> = {};
         for (const arm of ["baseline", "treatment"] as const) {
           const prefix = `${task.id}/${arm}/trial-${trial}`;
-          const project = workflow?.runtime === "ocr-archive" ? `${prefix}/project` : prefix;
+          const project = trialWorkdir(prefix, workflow);
           const rel = `${prefix}/_result.json`;
           assert.ok(typeof files[rel] === "string", `Receipt not sealed: ${rel}`);
           const r = receipt(readComponentJson(member(root, rel)).value);
@@ -486,10 +511,11 @@ export async function auditEvaluation(
             ? readFileSync(member(root, transcriptPath), "utf8")
             : undefined;
           const verifier = `${prefix}/_verifier.txt`;
-          const workflowSummary =
-            workflow && files[verifier]
-              ? parseVerifierSummary(readFileSync(member(root, verifier), "utf8"))?.workflow
-              : undefined;
+          const verifierLog =
+            workflow && files[verifier] ? readFileSync(member(root, verifier), "utf8") : "";
+          const workflowSummary = verifierLog
+            ? parseVerifierSummary(verifierLog)?.workflow
+            : undefined;
           if (workflow) {
             const prior = workflow.previousReview ? `${prefix}/${workflow.previousReview}` : null;
             (audit.workflow ??= []).push({
@@ -497,6 +523,10 @@ export async function auditEvaluation(
               arm,
               trial,
               skillRead: typeof r.skillTriggered === "boolean" ? r.skillTriggered : null,
+              ...(workflowSummary &&
+              isMissingWorkflowEvidenceError(workflowSummary, r.error, verifierLog)
+                ? { missingEvidenceError: true }
+                : {}),
               ...(workflowSummary ?? {
                 functional: "unknown" as const,
                 checks: [
@@ -607,7 +637,7 @@ export async function auditEvaluation(
                   definition.verifier,
                   replayDir,
                   definition.verifierTimeoutSeconds,
-                  workflow?.runtime === "ocr-archive" ? "replay" : "paired",
+                  isOcrArchive(workflow) ? "replay" : "paired",
                 ),
                 summary = verdictFromOutput(grade.output);
               assert.equal(grade.error, null, `Replay verifier failed: ${grade.error}`);
@@ -645,9 +675,7 @@ export async function auditEvaluation(
           for (const arm of pairConditions(pairOrder, taskIndex, trial)) {
             if (pair[arm]!.executorInvoked) {
               const trialDir = `${task.id}/${arm}/trial-${trial}`;
-              expectedAgentOrder.push(
-                workflow?.runtime === "ocr-archive" ? `${trialDir}/project` : trialDir,
-              );
+              expectedAgentOrder.push(trialWorkdir(trialDir, workflow));
               expectedDispatches.push({
                 role: "agent",
                 identity: { taskId: task.id, condition: arm, trial },
@@ -858,7 +886,7 @@ export async function auditEvaluation(
       assert.deepEqual(
         ledger
           .filter((e) => e.event === "started" && e.role === "agent")
-          .map((e) => relativeAgentWorkdir(e.workdir)),
+          .map((e) => recordedTrialLocation(e.workdir).workdir),
         expectedAgentOrder,
         "Recorded execution order differs from the frozen pair order.",
       );
@@ -978,7 +1006,7 @@ export function stoppedAccounting(runDir: string) {
   let missingReceipts = 0;
   const invalidReceipts: { path: string; reason: string }[] = [];
   for (const event of ledger.filter((e) => e.event === "started" && e.role === "agent")) {
-    const trialDir = relativeAgentWorkdir(event.workdir).replace(/\/project$/, "");
+    const { trialDir } = recordedTrialLocation(event.workdir);
     assert.ok(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/(baseline|treatment)\/trial-[0-9]+$/.test(trialDir));
     const arm = trialDir.split("/")[1] as "baseline" | "treatment",
       file = join(root, trialDir, "_result.json");

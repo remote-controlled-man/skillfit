@@ -60,6 +60,7 @@ export interface EvidenceAudit {
     trial: number;
     arm: "baseline" | "treatment";
     skillRead: boolean | null;
+    missingEvidenceError?: true;
     transcript: string | null;
     verifier: string | null;
     priorReview: string | null;

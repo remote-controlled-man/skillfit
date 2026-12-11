@@ -34,7 +34,12 @@ checks.push({ name: "workflow acceptance", pass: !workflowFailed && !workflowUnk
 const passed = checks.every((check) => check.pass);
 if (functional === "unknown" || (delivered && functional === "passed" &&
   !workflowFailed && workflowUnknown)) {
-  console.log(JSON.stringify({ schemaVersion: 1, kind: "skillfit.verifier-error", message: "Required workflow evidence is incomplete; see the named checks." }));
+  console.log(JSON.stringify({
+    schemaVersion: 1,
+    kind: "skillfit.verifier-error",
+    ...(functional === "passed" ? { reason: "workflow-evidence-missing" } : {}),
+    message: "Required workflow evidence is incomplete; see the named checks.",
+  }));
 }
 console.log(JSON.stringify({ passed, checks, workflow: { functional, checks: workflow } }));
 process.exitCode = passed ? 0 : 1;

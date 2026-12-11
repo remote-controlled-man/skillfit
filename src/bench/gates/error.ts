@@ -22,14 +22,7 @@ function roots(path: string): string[] {
   return [...new Set(paths.map((path) => normalized(path).replace(/\/$/, "") + "/"))];
 }
 
-/** Explicit errors work for every runtime. Automatic detection is limited to
- * direct Node exceptions attributable to bench code, never arbitrary nonzero exits. */
-export function verifierRuntimeError(
-  output: string,
-  exitCode: number | null,
-  benchDir: string,
-  runDir: string,
-): string | null {
+export function reportedVerifierError(output: string): { error: string; reason?: unknown } | null {
   for (const line of output.split("\n").reverse()) {
     let value;
     try {
@@ -39,10 +32,26 @@ export function verifierRuntimeError(
     }
     if (!value || value.kind !== "skillfit.verifier-error") continue;
     if (value.schemaVersion !== 1 || typeof value.message !== "string" || !value.message.trim()) {
-      return "VERIFIER_PROTOCOL_ERROR: malformed skillfit.verifier-error message.";
+      return { error: "VERIFIER_PROTOCOL_ERROR: malformed skillfit.verifier-error message." };
     }
-    return `VERIFIER_REPORTED_ERROR: ${value.message.slice(0, 4096)}`;
+    return {
+      error: `VERIFIER_REPORTED_ERROR: ${value.message.slice(0, 4096)}`,
+      reason: value.reason,
+    };
   }
+  return null;
+}
+
+/** Explicit errors work for every runtime. Automatic detection is limited to
+ * direct Node exceptions attributable to bench code, never arbitrary nonzero exits. */
+export function verifierRuntimeError(
+  output: string,
+  exitCode: number | null,
+  benchDir: string,
+  runDir: string,
+): string | null {
+  const reported = reportedVerifierError(output);
+  if (reported) return reported.error;
   if (exitCode === null || exitCode === 0 || !/^Node\.js v\d+\.\d+/m.test(output)) return null;
   const errors = [
     ...output.matchAll(

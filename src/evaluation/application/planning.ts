@@ -14,7 +14,7 @@ import {
 } from "../measurement/scope.js";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { getAgent } from "../../agents/matrix.js";
 import { parseFrontmatter } from "../../resources/frontmatter.js";
 import { parseTriggerDetection } from "../../agents/observation/trigger-contract.js";
@@ -53,12 +53,8 @@ import {
 import { CASE_PREFLIGHT_POLICY } from "./preflight.js";
 import { validateCallBudget } from "../records/session.js";
 import { withSampling } from "../../agents/contracts.js";
-import {
-  readOcrProjectRulesSha256,
-  readOcrRuntime,
-  supportsOcrWorkspace,
-  verifyOcrBinary,
-} from "../records/ocr-workspace/runtime.js";
+import { isOcrArchive } from "../records/ocr-workspace/layout.js";
+import { previewOcrWorkflow } from "../records/ocr-workspace/trial.js";
 import { basename, dirname } from "node:path";
 
 import { hashFileSet, sha256Text } from "../../shared/hash.js";
@@ -201,66 +197,22 @@ function workflowPlan(
         capture: "trigger-only",
         reason: "This mode observes Skill reads only.",
       });
-    } else if (task.workflow.runtime === "ocr-archive") {
-      const toolEnv = options.sessionOptions?.env ?? env;
-      const command = findExecutable(row.tool.command, toolEnv);
-      const fixtureProject = join(bench.dir, task.fixture, "project");
-      const overlays = paired.target.kind === "rules" ? paired.target.overlays : undefined;
-      const rulesSources = overlays
-        ? {
-            baseline: join(overlays.baseline ?? fixtureProject, "AGENTS.md"),
-            treatment: join(overlays.treatment ?? fixtureProject, "AGENTS.md"),
-          }
-        : undefined;
-      let problem: string | undefined;
-      const checks: Pick<
-        (typeof rows)[number],
-        "functionalCommand" | "functionalCommandCheck" | "toolSha256"
-      > = {};
-      try {
-        const origin = readOcrRuntime(bench.dir, fixtureProject, !!rulesSources);
-        checks.toolSha256 = origin.binarySha256;
-        checks.functionalCommand = origin.functionalCommand;
-        const [functional] = origin.functionalCommand;
-        if (!isAbsolute(functional) && functional.includes("/")) {
-          checks.functionalCommandCheck = "deferred";
-        } else {
-          checks.functionalCommandCheck = findExecutable(functional, toolEnv)
-            ? "executable-only"
-            : "unavailable";
-        }
-        if (
-          options.agent !== "codex" ||
-          executor?.describe().kind !== "cli" ||
-          !supportsOcrWorkspace(paired.inputMode, paired.target.kind, paired.installed)
-        )
-          throw new Error(
-            "The built-in template requires Codex workspace input on macOS or Linux, with installed Skill delivery or AGENTS.md rules overlays.",
-          );
-        if (rulesSources) {
-          for (const dir of new Set([
-            fixtureProject,
-            dirname(rulesSources.baseline),
-            dirname(rulesSources.treatment),
-          ]))
-            readOcrProjectRulesSha256(dir);
-        }
-        if (!command) throw new Error("Local ocr executable not found on PATH.");
-        verifyOcrBinary(command, origin.binarySha256);
-        if (checks.functionalCommandCheck === "unavailable")
-          throw new Error(`Functional command executable is unavailable: ${functional}`);
-      } catch (error) {
-        problem = (error as Error).message;
-      }
+    } else if (isOcrArchive(task.workflow)) {
       rows.push({
         ...row,
-        ...checks,
-        ...(rulesSources ? { rulesSources } : {}),
-        ...(command ? { toolPath: command } : {}),
-        capture: problem ? "unavailable" : "available",
-        reason:
-          problem ??
-          "Will match Codex command events with local OCR delegate responses and final file bytes.",
+        ...previewOcrWorkflow({
+          benchDir: bench.dir,
+          fixtureDir: join(bench.dir, task.fixture),
+          cliCodex: options.agent === "codex" && executor?.describe().kind === "cli",
+          delivery: {
+            inputMode: paired.inputMode,
+            targetKind: paired.target.kind,
+            installed: paired.installed,
+          },
+          overlays: paired.target.overlays,
+          toolName: row.tool.command,
+          env: options.sessionOptions?.env ?? env,
+        }),
       });
     } else if (executor?.describe().kind === "mock") {
       rows.push({

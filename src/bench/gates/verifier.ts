@@ -1,7 +1,7 @@
 import { currentSignal } from "../../shared/cancellation.js";
 import { runProcess, type ProcessResult } from "../../shared/process.js";
 import { parseCommand } from "../../shared/command.js";
-import { verifierRuntimeError } from "./error.js";
+import { reportedVerifierError, verifierRuntimeError } from "./error.js";
 import { parseVerifierTimeoutSeconds } from "./timeout.js";
 export type { ProcessResult } from "../../shared/process.js";
 
@@ -38,7 +38,18 @@ export async function runVerifier(
 }
 
 export function verifierLogFor(result: ProcessResult): string {
-  return result.error ? `${result.output}\n[${result.error}]` : result.output;
+  return result.error ? result.output + verifierLogError(result.error) : result.output;
+}
+
+function verifierLogError(error: string): string {
+  return `\n[${error}]`;
+}
+
+export function sealedVerifierErrorReason(log: string): unknown {
+  const reported = reportedVerifierError(log);
+  // A timeout or another process error may take precedence over a message
+  // printed by the verifier. The log ends with the error actually retained.
+  return reported && log.endsWith(verifierLogError(reported.error)) ? reported.reason : undefined;
 }
 
 const SPAWN_FAILURE = /ENOENT|EINVAL|EACCES|EPERM/i;

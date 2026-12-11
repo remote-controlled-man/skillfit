@@ -171,6 +171,7 @@ export interface SkillReadTraceIssue {
   reason:
     | "invalid-event"
     | "unsupported-command"
+    | "unconfirmed-skill-read"
     | "unconfirmed-command-chain"
     | "missing-session-start"
     | "missing-turn-completion"
@@ -350,6 +351,15 @@ export class TriggerObserver {
       const read = matchingRead(command.paths, this.options.skillPaths, this.options.workspace);
       if (read === null) this.malformed(line);
       else if (read !== false) {
+        // Older standalone events omit completion fields. An explicit failure
+        // cannot confirm which of the requested files, if any, was read.
+        if (
+          (item.exit_code != null && item.exit_code !== 0) ||
+          (item.status !== undefined && item.status !== "completed")
+        ) {
+          this.malformed(line, "unconfirmed-skill-read");
+          return;
+        }
         this.matched ??= this.options.identities[0] ?? null;
         this.lines.push(line);
       }

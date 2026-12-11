@@ -121,6 +121,12 @@ context, and a sealed stopped result survives host interruption.
 `records/read.ts`. They are internal interfaces: a new caller uses the same explicit
 public operation and never parses CLI stdout or invokes a dry-run branch to plan.
 
+The OCR workspace module owns the trial project path and the sequence that
+checks the archive, applies project rules, commits the starting Git tree and
+restores the prepared changes. Planning and execution share its support check.
+Native audit resolves that same layout from recorded paths; imported benches
+carry the layout code alongside their local verifier for replay.
+
 ## Source and document structure
 
 ```text
