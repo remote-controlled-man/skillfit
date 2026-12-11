@@ -319,6 +319,11 @@ function workflowEvidence(result: PairedAssessment): string[] {
     "## Workflow acceptance",
     "",
     "Functional checks, Skill reads, and workflow checks have separate evidence. Links are relative to the native run directory.",
+    ...(result.evidence.skillReads?.length
+      ? [
+          "See [Skill read evidence](#skill-read-evidence) for the recorded read status and transcript diagnostics.",
+        ]
+      : []),
     "",
     "| Scenario / trial | Function | Skill read | Workflow | Checks | Evidence |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -332,6 +337,63 @@ function workflowEvidence(result: PairedAssessment): string[] {
       ].filter(Boolean);
       const read = row.skillRead === null ? "Unknown" : row.skillRead ? "Observed" : "Not observed";
       return `| ${escapeMarkdown(row.taskId)} / ${row.arm} ${row.trial} | ${functional} | ${read} | ${status} | ${checks} | ${evidence.join(" · ")} |`;
+    }),
+    "",
+  ];
+}
+
+function skillReadEvidence(result: PairedAssessment): string[] {
+  const rows = result.evidence.verified ? result.evidence.skillReads : undefined;
+  if (!rows?.length) return [];
+  const statuses = { observed: "Observed", "not-observed": "Not observed", unknown: "Unknown" };
+  const unavailable = {
+    "missing-invocation": "No sealed Agent invocation with a terminal record.",
+    "missing-transcript": "No sealed transcript was retained.",
+    "missing-protocol": "No saved Skill-read detection protocol.",
+    "unsupported-protocol":
+      "The saved protocol is unsupported or does not bind the installed Skill.",
+    "missing-workspace": "The original Agent work directory or its recorded alias is unavailable.",
+    "unreadable-transcript": "The sealed transcript could not be read.",
+  };
+  const issues = {
+    "invalid-event": "Malformed or unsupported transcript event",
+    "unsupported-command": "Unsupported command for static Skill-read detection",
+    "unconfirmed-command-chain": "Command chain did not report successful completion",
+    "missing-session-start": "Session start missing",
+    "missing-turn-completion": "Turn completion missing",
+    "unfinished-command": "Command completion missing",
+    "invocation-failed": "Agent invocation ended with an error",
+  };
+  const at = (lines: number[]) => {
+    if (!lines.length) return "";
+    const extra = lines.length > 12 ? ` (+${lines.length - 12} in JSON)` : "";
+    return ` (line${lines.length === 1 ? "" : "s"} ${lines.slice(0, 12).join(", ")})${extra}`;
+  };
+  return [
+    "## Skill read evidence",
+    "",
+    "Saved read status is shown separately from offline diagnosis of sealed transcripts. Line numbers start at 1. Skill discovery in the Agent catalog and workflow execution are separate observations.",
+    "",
+    "| Task / arm / trial | Saved Skill read | Offline diagnosis | Evidence |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(({ taskId, arm, trial, status, diagnostic, transcript }) => {
+      const notes: string[] = [];
+      if (diagnostic.source === "unavailable") notes.push(unavailable[diagnostic.reason]);
+      else {
+        if (diagnostic.status !== status)
+          notes.push(`The offline detector reports ${statuses[diagnostic.status]}.`);
+        if (diagnostic.status === "observed")
+          notes.push(`Registered Skill read detected${at(diagnostic.eventLines)}.`);
+        else if (diagnostic.complete)
+          notes.push("Complete command trace. No registered Skill read detected.");
+        else notes.push("No registered Skill read could be confirmed.");
+        for (const issue of diagnostic.issues)
+          notes.push(`${issues[issue.reason]}${at(issue.lines)}.`);
+      }
+      const link = transcript
+        ? `[transcript](${transcript.split("/").map(encodeURIComponent).join("/")})`
+        : "—";
+      return `| ${escapeMarkdown(taskId)} / ${arm} ${trial} | ${statuses[status]} | ${notes.join(" ")} | ${link} |`;
     }),
     "",
   ];
@@ -560,6 +622,7 @@ function comparisonSummary(result: PairedEvaluation): string[] {
     lines.push(
       "",
       ...workflowEvidence(result),
+      ...skillReadEvidence(result),
       ...comparisonCosts(result),
       ...comparisonEvidence(result),
     );
@@ -682,6 +745,11 @@ export function renderEvalMarkdown(
     lines.push(
       "",
       "Observed means a long-body read was detected. Unobserved means no body read was detected; the description may still have been in the catalog. Counts cover surviving graded pairs only. A read does not establish benefit. These are not trigger precision or recall.",
+      ...(introduction.includes("## Skill read evidence")
+        ? []
+        : [
+            "Per-trial reasons and line references require verified native receipts and sealed transcripts.",
+          ]),
       "",
     );
   }

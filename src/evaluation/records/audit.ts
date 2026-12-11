@@ -5,6 +5,10 @@ import {
   modelIdentities,
   type ModelCall,
 } from "../../agents/observation/model-identity.js";
+import {
+  codexSkillReadProtocol,
+  diagnoseCodexSkillRead,
+} from "../../agents/observation/trigger-observer.js";
 import assert from "node:assert/strict";
 import {
   cpSync,
@@ -18,7 +22,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { loadBench, selectBenchTasks } from "../../bench/read.js";
 import { summarizeCosts, type CostObservation } from "../measurement/costs.js";
 import { policyHash, parseAcceptancePolicy } from "../measurement/policy.js";
@@ -103,6 +107,101 @@ function receipt(value: unknown): CostObservation & Record<string, unknown> {
     }
   }
   return r as unknown as CostObservation & Record<string, unknown>;
+}
+
+function pairedSkillReadEvidence(
+  report: ReturnType<typeof parseEvalReport>,
+  plan: Record<string, unknown>,
+  executor: unknown,
+  receipts: Map<string, ReturnType<typeof receipt>>,
+  ledger: Record<string, unknown>[],
+  transcripts: { has: (path: string) => boolean; read: (path: string) => string },
+): EvidenceAudit["skillReads"] {
+  if (!report.skillDelivery) return;
+  type Read = NonNullable<EvidenceAudit["skillReads"]>[number];
+  type Unavailable = Extract<Read["diagnostic"], { source: "unavailable" }>["reason"];
+  let detection: ReturnType<typeof codexSkillReadProtocol> = null;
+  let protocolProblem: Unavailable = "unsupported-protocol";
+  try {
+    const metadata = record(plan.details, "native plan details").executor;
+    const declared =
+      metadata === undefined ? undefined : record(metadata, "plan executor").triggerDetection;
+    const saved = record(executor, "manifest executor").triggerDetection;
+    if (declared === undefined && saved === undefined) protocolProblem = "missing-protocol";
+    detection = codexSkillReadProtocol(
+      declared,
+      saved,
+      report.target.name,
+      `${report.skillDelivery.installDir}/${report.target.name}/SKILL.md`,
+    );
+  } catch {
+    // An unusable observation declaration does not change the paired verdict.
+  }
+  const calls = new Map<string, Record<string, unknown> | null>();
+  const terminals = new Map<unknown, unknown>();
+  for (const event of ledger) {
+    if (event.event === "finished" || event.event === "failed")
+      terminals.set(event.call, event.event);
+    if (event.event === "started" && event.role === "agent" && typeof event.workdir === "string") {
+      const trial = relativeAgentWorkdir(event.workdir).replace(/\/project$/, "");
+      calls.set(trial, calls.has(trial) ? null : event);
+    }
+  }
+  const workspaces: unknown[] = Array.isArray(plan.workspaceAliases) ? plan.workspaceAliases : [];
+  const aliases = new Map<unknown, unknown>();
+  for (const workspace of workspaces) {
+    if (
+      workspace &&
+      typeof workspace === "object" &&
+      "logical" in workspace &&
+      "physical" in workspace
+    )
+      aliases.set(workspace.logical, aliases.has(workspace.logical) ? null : workspace.physical);
+  }
+  return Array.from(receipts, ([prefix, r]): Read => {
+    const [taskId, arm] = prefix.split("/") as [string, Read["arm"]];
+    const path = `${prefix}/_transcript.jsonl`;
+    const row = {
+      taskId,
+      arm,
+      trial: Number(r.trial),
+      status:
+        r.skillTriggered === true
+          ? "observed"
+          : r.skillTriggered === false
+            ? "not-observed"
+            : "unknown",
+      transcript: transcripts.has(path) ? path : null,
+    } satisfies Omit<Read, "diagnostic">;
+    const unavailable = (reason: Unavailable): Read => ({
+      ...row,
+      diagnostic: { source: "unavailable", reason },
+    });
+    const call = calls.get(prefix);
+    const ended = terminals.get(call?.call);
+    if (!r.executorInvoked || !call || (ended !== "finished" && ended !== "failed"))
+      return unavailable("missing-invocation");
+    if (!row.transcript) return unavailable("missing-transcript");
+    if (!detection) return unavailable(protocolProblem);
+    const workdir = call.workdir;
+    const absolute = (p: unknown): p is string =>
+      typeof p === "string" && (posix.isAbsolute(p) || win32.isAbsolute(p));
+    const alias = aliases.get(workdir);
+    if (!absolute(workdir) || !absolute(alias)) return unavailable("missing-workspace");
+    let sealed: string;
+    try {
+      sealed = transcripts.read(path);
+    } catch {
+      return unavailable("unreadable-transcript");
+    }
+    return {
+      ...row,
+      diagnostic: {
+        source: "offline",
+        ...diagnoseCodexSkillRead(sealed, detection, workdir, [alias], ended === "finished"),
+      },
+    };
+  });
 }
 
 /** Audit native hashes and recompute all-invocation accounting; replay clones deliveries. */
@@ -350,7 +449,7 @@ export async function auditEvaluation(
       );
     let invoked = 0;
     const expectedAgentOrder: string[] = [];
-    const budgetReceipts = new Map<string, CostObservation>();
+    const budgetReceipts = new Map<string, ReturnType<typeof receipt>>();
     const expectedDispatches: {
       role: "agent" | "judge";
       identity: BudgetCallIdentity;
@@ -850,11 +949,16 @@ export async function auditEvaluation(
           invoked + judgeCalls.filter((call) => call.executorInvoked).length === 0,
         "New model identity summary is missing.",
       );
+    audit.skillReads = pairedSkillReadEvidence(report, plan, raw.executor, budgetReceipts, ledger, {
+      has: (path) => typeof files[path] === "string",
+      read: (path) => readFileSync(member(root, path), "utf8"),
+    });
     audit.verified = true;
   } catch (error) {
     audit.reasons.push(error instanceof Error ? error.message : String(error));
     audit.policyBound = false;
     delete audit.workflow;
+    delete audit.skillReads;
   }
   return audit;
 }

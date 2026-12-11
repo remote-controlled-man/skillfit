@@ -225,6 +225,7 @@
         "evaluation/measurement/statistics.js",
         "evaluation/measurement/trial-summary.js",
         "agents/observation/trigger-contract.js",
+        "agents/observation/trigger-observer.js",
         "evaluation/measurement/trigger-summary.js",
         "bench/gates/summary.js",
         "bench/gates/timeout.js",
@@ -446,6 +447,7 @@
     "agents/mcp-probe.js",
     "agents/observation/model-identity.js",
     "agents/observation/trigger-detection.js",
+    "agents/observation/trigger-observer.js",
     "agents/preflight.js",
     "agents/session-observation.js",
     "agents/timeout.js",
@@ -627,6 +629,7 @@
         "agents/observation/model-identity.js",
         "agents/observation/trigger-contract.js",
         "agents/observation/trigger-detection.js",
+        "agents/observation/trigger-observer.js",
         "agents/environment.js",
         "agents/health.js"
       ]

@@ -99,6 +99,22 @@ from passed to failed in a graded pair is shown as a regression, and the reverse
 as an improvement. These observations leave the paired grades, statistical
 verdict and adoption decision unchanged.
 
+## Skill read evidence
+
+For installed Skill comparisons, verified native reports show the saved
+per-trial Skill-read status beside a separate offline diagnosis. The diagnosis
+uses the sealed Codex transcript, matching detection declarations and the
+recorded Agent work directory. It lists one-based transcript line numbers for
+observed reads and events the detector could not interpret. Report output links
+to the transcript and omits the recorded command text. An absent or incomplete
+trace, missing protocol, or an unsupported command can leave the status unknown.
+
+The JSON report carries these rows in `evidence.skillReads`. The offline
+diagnosis does not replace the original observation or enter the graded counts
+or adoption policy. A read trace is separate evidence from catalog discovery
+and workflow execution. Without the required sealed records, per-trial
+diagnostics are unavailable.
+
 ## Frozen measurement scope
 
 Unpublished source records can include optional `measurementScope` v1 in paired,
