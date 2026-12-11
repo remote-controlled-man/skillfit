@@ -91,7 +91,7 @@ when required workflow evidence is missing, excluding that pair from the grade
 while preserving its functional result in the workflow section. The runnable
 example is in `benches/contrib/ocr-workflow` in the source checkout.
 
-In the current source build, the comparison summary highlights pairs where both arms failed the required
+Starting in 0.17.0, the comparison summary highlights pairs where both arms failed the required
 workflow or both lack the evidence needed to grade it. It names the task, trial,
 checks and each arm's result. Investigate workflow activation and execution or
 collect the missing evidence before planning more calls. A check that changes
@@ -108,7 +108,7 @@ messages in older runs. Execution errors still take precedence in the report.
 
 ## Skill read evidence
 
-In the current source build, verified native reports for installed Skill comparisons show the saved
+Starting in 0.17.0, verified native reports for installed Skill comparisons show the saved
 per-trial Skill-read status beside a separate offline diagnosis. The diagnosis
 uses the sealed Codex transcript, matching detection declarations and the
 recorded Agent work directory. It lists one-based transcript line numbers for

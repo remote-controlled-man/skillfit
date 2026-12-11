@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.17.0 — Compare OCR rules and explain Skill-read evidence
+
+- Compare two project `AGENTS.md` overlays on the same imported OCR case.
+  Preview the rules sources and evidence capture before running either arm.
+- Surface common review failures and missing evidence in paired report summaries.
+  Stable verifier reasons keep the suggested next step independent of the message wording.
+- Explain unknown Skill reads from saved Codex traces with evidence links and line
+  numbers. A failed standalone read stays unknown when no other event confirms it.
+- Share the OCR trial layout across planning, execution, and replay. Find the OCR
+  import, replay, comparison, and diagnosis guides from both READMEs.
+
 ## 0.16.5 — Bundle the OCR archive template (2026-12-08)
 
 - Import a supported OCR archive with a functional command using the built-in
