@@ -409,7 +409,7 @@ outcomes. An experiment does not authorize side effects in external systems.
 
 ### Compare project rules with an imported OCR bench
 
-With the current source build, use the same experiment layout with
+With 0.17.0 or the reviewed source build, use the same experiment layout with
 `"kind": "rules"` and an `AGENTS.md` in each overlay directory. Leave
 `baseline` out to use the imported fixture's rules in that arm. This OCR
 comparison requires Codex on macOS or Linux and a root `AGENTS.md` that

@@ -2,19 +2,19 @@
 
 ## Choose your build
 
-These pages describe the **0.16.5 package and current source**; source guides use
+These pages target **0.17.0** and the reviewed source; source guides use
 Node >=22, `npm run build` and `node dist/cli.js`. The pinned
-`npx skillfit@0.16.5` commands name the version these pages describe; the registry
+`npx skillfit@0.17.0` commands name the version these pages describe; the registry
 is the source of truth for what is currently published. Superseded releases keep
 their own documentation: see the
 [0.13.1 documentation](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
 and its [publication record](https://github.com/remote-controlled-man/skillfit/blob/3a3ff415ccef1a3a45d1e2d2cc00d903ab7db850/docs/releases/0.13.1.md).
 The standalone driver and pinned README source example use the
-[reviewed source snapshot](https://github.com/remote-controlled-man/skillfit/tree/1dac5285e288b2448b7cf35e5ddf4885e90da6d3),
-which includes the built-in OCR template and its trial and validation fixes. Building that commit prints 0.16.4.
-For OCR project-rule comparisons and per-trial Skill-read diagnostics, build a
-current checkout containing those changes. The pinned snapshot and npm 0.16.5
-examples predate those features.
+[reviewed source snapshot](https://github.com/remote-controlled-man/skillfit/tree/f707379630e678b94f32112684fa65f61579adab),
+which includes OCR project-rule comparisons and per-trial Skill-read diagnostics.
+The snapshot builds as 0.16.5 because it predates the 0.17.0 version update.
+Use this source snapshot to try the features while checking package availability
+on npm.
 
 ## Find your task
 
