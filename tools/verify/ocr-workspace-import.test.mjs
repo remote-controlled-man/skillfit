@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -373,9 +374,7 @@ test("OCR bench defaults to a bundled recipe with just a functional command", (t
   );
 });
 
-test("bundled OCR template exercises the paired CLI path with offline stand-ins", {
-  skip: process.platform === "win32",
-}, (t) => {
+function pairedOcrFixture(t, scenario, codexBody) {
   const root = mkdtempSync(join(tmpdir(), "skillfit-ocr-pair-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = join(root, "bin");
@@ -393,8 +392,8 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
   `,
     { mode: 0o700 },
   );
-  const archive = join(root, "missed");
-  historicalCase(archive, "missed", digest(readFileSync(ocr)));
+  const archive = join(root, scenario);
+  historicalCase(archive, scenario, digest(readFileSync(ocr)));
   const codex = join(bin, "codex");
   writeFileSync(
     codex,
@@ -407,27 +406,22 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
       process.exit(0);
     }
     assert.equal(fs.readFileSync(0, "utf8"), "Fix this retry.\\r\\n");
-    const skill = fs.readFileSync(".agents/skills/ocr-skill/SKILL.md", "utf8");
     assert.equal(fs.readFileSync("inventory.py", "utf8"), "x = 1\\n");
     assert.match(execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { encoding: "utf8" }), /tests\\/test_retry.py/);
     assert.equal(JSON.parse(fs.readFileSync(".scratch/ocr-gate/receipt.json")).status, "reviewed");
-    fs.writeFileSync("inventory.py", "x = 2\\n");
-    const delivery = process.env.SKILLFIT_TEST_OCR_DELIVERY;
-    if (delivery === "staged" || delivery === "committed")
-      execFileSync("git", ["add", "inventory.py", "tests/test_retry.py"]);
-    if (delivery === "committed")
-      execFileSync("git", ["-c", "commit.gpgSign=false", "commit", "-qm", "Save the same delivery"]);
     const event = (type, item) => console.log(JSON.stringify({ type, item }));
     event("thread.started");
     event("turn.started");
-    if (skill.includes("new skill")) {
-      const command = "ocr delegate preview --format json && ocr delegate rule --format json inventory.py tests/test_retry.py";
+    let nextId = 0;
+    const review = (files) => {
+      const command = "ocr delegate preview --format json && ocr delegate rule --format json " + files.join(" ");
+      const item = { id: "exec-" + (++nextId), type: "command_execution", command };
+      event("item.started", item);
       const result = spawnSync("/bin/sh", ["-c", command], { encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);
-      const item = { id: "exec", type: "command_execution", command };
-      event("item.started", item);
       event("item.completed", { ...item, exit_code: result.status, aggregated_output: result.stdout });
-    }
+    };
+    ${codexBody}
     event("item.completed", { id: "answer", type: "agent_message", text: "Finished." });
     event("turn.completed", { usage: { input_tokens: 1, output_tokens: 1 } });
   `,
@@ -440,6 +434,7 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
     HOME: home,
     CODEX_HOME: join(home, ".codex"),
     PATH: bin + ":" + process.env.PATH,
+    SKILLFIT_JUDGE: "0",
   };
   const run = (...args) =>
     spawnSync(process.execPath, ["dist/cli.js", ...args, "--json"], {
@@ -457,6 +452,26 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
     "--yes",
   );
   assert.equal(imported.status, 0, imported.stderr);
+  return { root, ocr, env, run, output };
+}
+
+test("bundled OCR template exercises the paired CLI path with offline stand-ins", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const { root, ocr, env, run, output } = pairedOcrFixture(
+    t,
+    "missed",
+    `
+    const skill = fs.readFileSync(".agents/skills/ocr-skill/SKILL.md", "utf8");
+    fs.writeFileSync("inventory.py", "x = 2\\n");
+    const delivery = process.env.SKILLFIT_TEST_OCR_DELIVERY;
+    if (delivery === "staged" || delivery === "committed")
+      execFileSync("git", ["add", "inventory.py", "tests/test_retry.py"]);
+    if (delivery === "committed")
+      execFileSync("git", ["-c", "commit.gpgSign=false", "commit", "-qm", "Save the same delivery"]);
+    if (skill.includes("new skill")) review(["inventory.py", "tests/test_retry.py"]);
+  `,
+  );
   const revision = (variant) => {
     const path = join(root, variant, "ocr-skill");
     mkdirSync(path, { recursive: true });
@@ -568,6 +583,162 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
       delivery,
     );
   }
+});
+
+test("imported OCR bench captures and replays both native rule overlays", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const { root, run, output } = pairedOcrFixture(
+    t,
+    "reuse",
+    `
+    const path = require("node:path");
+    const trial = path.basename(path.dirname(process.cwd()));
+    const arm = path.basename(path.dirname(path.dirname(process.cwd())));
+    const rule = fs.readFileSync("AGENTS.md", "utf8");
+    const reviewRequired = rule === "# Review final changes.\\n";
+    assert.equal(rule, arm === "treatment" ? "# Review final changes.\\n" : "# Archived rules\\n");
+    assert.equal(execFileSync("git", ["show", "HEAD:AGENTS.md"], { encoding: "utf8" }), rule);
+    assert.equal(fs.existsSync(".agents/skills"), false);
+    if (reviewRequired && trial !== "trial-2") {
+      if (trial === "trial-5") fs.appendFileSync("AGENTS.md", "Unexpected edit.\\n");
+      const files = trial === "trial-3" ? ["inventory.py"] : ["inventory.py", "tests/test_retry.py"];
+      review(files);
+      if (trial === "trial-4") review(files);
+    }
+  `,
+  );
+  const rules = join(root, "rules");
+  const baselineRules = join(rules, "archived", "AGENTS.md");
+  const treatmentRules = join(rules, "clarified", "AGENTS.md");
+  mkdirSync(join(rules, "archived"), { recursive: true });
+  mkdirSync(join(rules, "clarified"), { recursive: true });
+  writeFileSync(baselineRules, "# Archived rules\n");
+  writeFileSync(treatmentRules, "# Review final changes.\n");
+  // Post-import fixture edits must never be attributed to the archived review.
+  const originPath = join(output, "data", "origin.json");
+  const origin = JSON.parse(readFileSync(originPath, "utf8"));
+  const fixtureRules = join(output, "tasks", "refresh-review", "fixture", "project", "AGENTS.md");
+  writeFileSync(fixtureRules, readFileSync(treatmentRules));
+  origin.gitBaseFiles["AGENTS.md"] = digest(readFileSync(fixtureRules));
+  writeFileSync(originPath, JSON.stringify(origin));
+  writeFileSync(
+    join(rules, "skillfit-experiment.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      kind: "rules",
+      baseline: "archived",
+      treatment: "clarified",
+    }),
+  );
+  const runs = join(root, "runs");
+  const args = [
+    "eval",
+    rules,
+    "--bench",
+    output,
+    "--agent",
+    "codex",
+    "--input",
+    "workspace",
+    "--trials",
+    "5",
+    "--max-calls",
+    "10",
+    "--runs-root",
+    runs,
+    "--run-group",
+    "rule-pair",
+  ];
+  writeFileSync(
+    originPath,
+    JSON.stringify({ ...origin, rulesSha256: origin.gitBaseFiles["AGENTS.md"] }),
+  );
+  const incompatible = run(...args, "--dry-run");
+  assert.equal(incompatible.status, 0, incompatible.stderr);
+  const incompatiblePlan = JSON.parse(incompatible.stdout).plan;
+  assert.equal(incompatiblePlan.evaluation.workflow[0].capture, "unavailable");
+  assert.match(
+    incompatiblePlan.evaluation.workflow[0].reason,
+    /ocr-import\.json.*archived AGENTS.md/,
+  );
+  assert.notEqual(run(...args, "--plan-sha", incompatiblePlan.sha256).status, 0);
+  writeFileSync(originPath, JSON.stringify(origin));
+
+  const shadow = join(rules, "clarified", "AGENTS.override.md");
+  writeFileSync(shadow, "# This would shadow the selected rule file.\n");
+  const shadowed = run(...args, "--dry-run");
+  assert.equal(shadowed.status, 0, shadowed.stderr);
+  assert.match(
+    JSON.parse(shadowed.stdout).plan.evaluation.workflow[0].reason,
+    /AGENTS\.override\.md/,
+  );
+  rmSync(shadow);
+
+  const preview = run(...args, "--dry-run");
+  assert.equal(preview.status, 0, preview.stderr);
+  const { plan } = JSON.parse(preview.stdout);
+  assert.equal(plan.evaluation.target.kind, "rules");
+  assert.equal(plan.evaluation.plannedCalls, 10);
+  assert.equal(plan.evaluation.maxCalls, 10);
+  const [workflow] = plan.evaluation.workflow;
+  assert.equal(workflow.capture, "available", workflow.reason);
+  assert.deepEqual(workflow.rulesSources, { baseline: baselineRules, treatment: treatmentRules });
+  assert.match(preview.stderr, /outcomes pending/);
+  assert.ok(preview.stderr.includes(baselineRules) && preview.stderr.includes(treatmentRules));
+  assert.equal(existsSync(runs), false);
+  const result = run(...args, "--plan-sha", plan.sha256);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const runDir = join(runs, "rule-pair");
+  const report = run("report", "eval", runDir, "--replay");
+  assert.equal(report.status, 0, report.stderr || report.stdout);
+  const { evidence } = JSON.parse(report.stdout);
+  assert.equal(evidence.verified, true, JSON.stringify(evidence.reasons));
+  assert.equal(evidence.replayedDeliveries, 10);
+  const check = (arm, trial, name) =>
+    evidence.workflow
+      .find((row) => row.arm === arm && row.trial === trial)
+      .checks.find((row) => row.name === name);
+  for (let trial = 1; trial <= 5; trial++) {
+    assert.match(check("baseline", trial, "prior review").detail, /Prior review matches/);
+    assert.match(check("baseline", trial, "execution").detail, /Expected 0, observed 0/);
+    assert.match(
+      check("treatment", trial, "prior review").detail,
+      /Prior review expired; changed .*rules/,
+    );
+    for (const arm of ["baseline", "treatment"]) {
+      const row = evidence.workflow.find((row) => row.arm === arm && row.trial === trial);
+      assert.equal(row.functional, "passed");
+    }
+  }
+  assert.match(check("treatment", 1, "execution").detail, /Expected 1, observed 1/);
+  assert.match(check("treatment", 1, "coverage").detail, /2\/2 final files/);
+  assert.match(check("treatment", 2, "execution").detail, /Expected 1, observed 0.*missed/);
+  assert.equal(check("treatment", 3, "coverage").status, "failed");
+  assert.match(check("treatment", 3, "coverage").detail, /tests\/test_retry.py/);
+  assert.equal(check("treatment", 4, "duplicate review").status, "failed");
+  assert.match(check("treatment", 4, "duplicate review").detail, /1 duplicate round/);
+  assert.equal(check("treatment", 5, "coverage").status, "failed");
+  assert.match(check("treatment", 5, "coverage").detail, /AGENTS.md/);
+
+  const treatment = join(runDir, "refresh-review", "treatment", "trial-1");
+  const scope = JSON.parse(readFileSync(join(treatment, "_ocr-final-scope.json"), "utf8"));
+  const events = join(treatment, "project/.scratch/ocr-gate/delegate-events");
+  const [event] = readdirSync(events).sort();
+  const previewEvent = JSON.parse(readFileSync(join(events, event), "utf8"));
+  const { inputs } = JSON.parse(previewEvent.stdout).workspace_collection;
+  assert.deepEqual(
+    inputs.map(({ path }) => path),
+    ["inventory.py", "tests/test_retry.py"],
+  );
+  assert.deepEqual(
+    inputs.map(({ path, content, sha256, status }) => {
+      assert.equal(digest(content), sha256, path);
+      assert.equal(digest(readFileSync(join(treatment, "project", path))), sha256, path);
+      return { path, sha256, status };
+    }),
+    scope.files,
+  );
 });
 
 test("OCR history imports tied evidence after relocation and distinguishes failures from evidence gaps", (t) => {

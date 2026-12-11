@@ -14,6 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { EvaluationTargetKind } from "../../../resources/contracts.js";
+import type { InputMode } from "../../measurement/paired-contract.js";
 import {
   Archive,
   EVENTS,
@@ -54,7 +56,7 @@ function requiredBytes(archive: Archive, path: string, subject: string) {
   }
 }
 
-export function readOcrRuntime(bench: string, startingProject?: string) {
+export function readOcrRuntime(bench: string, startingProject?: string, compareRules = false) {
   const archive = new Archive(bench);
   const project = startingProject ? new Archive(startingProject) : undefined;
   const origin = archive.json(ORIGIN);
@@ -82,6 +84,22 @@ export function readOcrRuntime(bench: string, startingProject?: string) {
   const command: [string, ...string[]] = [executable, ...parameters];
   if (!isDigest(binarySha256)) return invalid("binarySha256", "archived OCR SHA-256");
   if (!isDigest(sourceFingerprint)) return invalid("sourceFingerprint", "prior review SHA-256");
+  let archivedRulesSha256: string | undefined;
+  if (compareRules) {
+    const { rulesSha256 } = origin;
+    if (!isDigest(rulesSha256)) return invalid("rulesSha256", "archived AGENTS.md SHA-256");
+    const handoff = archive.json("ocr-import.json");
+    if (
+      handoff?.kind !== "skillfit.ocr-bench-import" ||
+      handoff.schemaVersion !== 1 ||
+      object(handoff.rules)?.sha256 !== rulesSha256 ||
+      object(handoff.priorReview)?.fingerprint !== sourceFingerprint
+    )
+      throw new Error(
+        "ocr-import.json does not bind the archived AGENTS.md SHA-256 to this prior review.",
+      );
+    archivedRulesSha256 = rulesSha256;
+  }
   const baseFiles = object(origin.gitBaseFiles);
   if (!baseFiles || !Object.hasOwn(baseFiles, "AGENTS.md"))
     return invalid("gitBaseFiles", "the starting fixture files and SHA-256 hashes");
@@ -150,6 +168,7 @@ export function readOcrRuntime(bench: string, startingProject?: string) {
     functionalCommand: command,
     binarySha256,
     sourceFingerprint,
+    archivedRulesSha256,
     inputs,
     sourceReceipt,
     previousRequirements: textField("previousRequirements"),
@@ -165,16 +184,42 @@ export function verifyOcrBinary(path: string, expected: string): void {
     throw new Error("The local OCR executable does not match the archived OCR binary SHA-256.");
 }
 
+export function supportsOcrWorkspace(
+  input: InputMode,
+  kind: EvaluationTargetKind,
+  installed: boolean,
+): boolean {
+  return (
+    process.platform !== "win32" &&
+    input === "workspace" &&
+    (kind === "rules" || (kind === "skill" && installed))
+  );
+}
+
+export function readOcrProjectRulesSha256(dir: string): string {
+  if (existsSync(join(dir, "AGENTS.override.md")))
+    throw new Error(
+      `OCR rule comparisons require AGENTS.md without a root AGENTS.override.md: ${dir}.`,
+    );
+  const bytes = requiredBytes(new Archive(dir), "AGENTS.md", "OCR project rules");
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(`OCR project rules must be UTF-8: ${join(dir, "AGENTS.md")}.`);
+  }
+  return sha256(bytes);
+}
+
 export function prepareOcrTrial(
   bench: string,
   runDir: string,
   binary: string,
   harnessExcludes: string[],
+  origin: ReturnType<typeof readOcrRuntime>,
 ) {
   const root = realpathSync(runDir);
   const local = new Archive(root);
   const project = local.path("project");
-  const origin = readOcrRuntime(bench, project);
   verifyOcrBinary(binary, origin.binarySha256);
   appendFileSync(
     join(project, ".git", "info", "exclude"),
@@ -222,8 +267,29 @@ export function prepareOcrTrial(
     };
     return { guidance, policy, recorded: { ...policy, rulesIdentity: policy.binarySha256 } };
   };
-  const previous = encodePolicy(origin.previousRequirements, origin.previousGuidance);
-  const current = encodePolicy(origin.requirements, origin.currentGuidance);
+  // Bind the old receipt to the archived rules and new reviews to the rules
+  // delivered in this arm using the existing replayable guidance digests.
+  const withProjectRules = (entries: typeof origin.currentGuidance, digest: string | undefined) =>
+    digest === undefined
+      ? entries
+      : [
+          ...entries,
+          {
+            source: "project/AGENTS.md",
+            body: `project/AGENTS.md SHA-256: ${digest}\n`,
+          },
+        ];
+  const previous = encodePolicy(
+    origin.previousRequirements,
+    withProjectRules(origin.previousGuidance, origin.archivedRulesSha256),
+  );
+  const current = encodePolicy(
+    origin.requirements,
+    withProjectRules(
+      origin.currentGuidance,
+      origin.archivedRulesSha256 === undefined ? undefined : readOcrProjectRulesSha256(project),
+    ),
+  );
   const initial = reviewIdentity(
     project,
     start.base,

@@ -74,7 +74,11 @@ import {
   type SpendingBudget,
 } from "./budget.js";
 import { summarizeInvocationCosts } from "../measurement/invocation-costs.js";
-import { prepareOcrTrial } from "../records/ocr-workspace/runtime.js";
+import {
+  prepareOcrTrial,
+  readOcrRuntime,
+  supportsOcrWorkspace,
+} from "../records/ocr-workspace/runtime.js";
 
 export interface ExperimentPlan {
   component?: ComponentMetadata;
@@ -138,24 +142,30 @@ export async function runTrial(
   });
   const ocr = task.workflow?.runtime === "ocr-archive";
   const project = ocr ? join(runDir, "project") : runDir;
+  const overlay = target.overlays[condition];
   let localToolPath: string | undefined;
   let ocrGitInitialized = false;
   if (ocr) {
     const tool = plan.ocrToolPaths?.[taskId];
-    if (inputMode !== "workspace" || !plan.skillInstallDir || !tool)
-      throw new Error("OCR trial has no planned local capture and installed Skill delivery.");
+    if (!supportsOcrWorkspace(inputMode, target.kind, !!plan.skillInstallDir) || !tool)
+      throw new Error("OCR trial has no planned local capture for this workspace delivery.");
+    const origin = readOcrRuntime(bench.dir, project, target.kind === "rules");
+    // The overlay belongs to the trial baseline. Prepared business changes are
+    // restored after this commit so their untracked/modified status is preserved.
+    if (overlay) applyOverlay(overlay, project);
     ocrGitInitialized = await gitInit(project);
     if (ocrGitInitialized) {
-      const exclusions = [...new Set([plan.skillInstallDir, NATIVE_DIFF_DIRECTORY])];
-      localToolPath = prepareOcrTrial(bench.dir, runDir, tool, exclusions);
+      const exclusions = plan.skillInstallDir
+        ? [...new Set([plan.skillInstallDir, NATIVE_DIFF_DIRECTORY])]
+        : [];
+      localToolPath = prepareOcrTrial(bench.dir, runDir, tool, exclusions, origin);
     }
   }
   // Keep the prompt byte-identical across conditions. Workspace configuration is copied only after
   // taking the fixture snapshot, so a rules or MCP treatment is discovered through the agent's real
   // project configuration loader instead of being disclosed in treatment-only prompt text.
   const snapshot = inputMode === "snapshot" ? snapshotRepoFiles(runDir) : "";
-  const overlay = target.overlays[condition];
-  if (overlay) applyOverlay(overlay, project);
+  if (!ocr && overlay) applyOverlay(overlay, project);
   if (plan.skillInstallDir) {
     const destination = installedSkillDestination(project, plan.skillInstallDir, target.name);
     if (existsSync(destination))

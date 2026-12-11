@@ -406,3 +406,23 @@ statistical protocol used for Skill experiments applies.
 Useful cases check task outcomes, correct/false tool selection, errors, observable
 costs and confirmation behavior. Prefer a disposable fixture server for repeatable
 outcomes. An experiment does not authorize side effects in external systems.
+
+### Compare project rules with an imported OCR bench
+
+With the current source build, use the same experiment layout with
+`"kind": "rules"` and an `AGENTS.md` in each overlay directory. Leave
+`baseline` out to use the imported fixture's rules in that arm. This OCR
+comparison requires Codex on macOS or Linux and a root `AGENTS.md` that
+`AGENTS.override.md` does not shadow.
+
+```bash
+node dist/cli.js eval ./rules-experiment --bench ./ocr-draft --agent codex --input workspace --trials 1 --max-calls 2 --dry-run
+```
+
+The preview shows both rule sources and whether local delegate evidence can be
+captured. Each arm's starting Git commit includes its overlay. If the agent
+changes the rule file during the trial, that edit enters the final file scope.
+The prior receipt is bound to the original archived rule hash. For reuse,
+the effective rule bytes must match that hash as well as the existing checks
+on final files, requirements, guidance and the OCR binary. The archived prompt
+and the functional and workflow checks are shared by both arms.

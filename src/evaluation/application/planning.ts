@@ -53,7 +53,12 @@ import {
 import { CASE_PREFLIGHT_POLICY } from "./preflight.js";
 import { validateCallBudget } from "../records/session.js";
 import { withSampling } from "../../agents/contracts.js";
-import { readOcrRuntime, verifyOcrBinary } from "../records/ocr-workspace/runtime.js";
+import {
+  readOcrProjectRulesSha256,
+  readOcrRuntime,
+  supportsOcrWorkspace,
+  verifyOcrBinary,
+} from "../records/ocr-workspace/runtime.js";
 import { basename, dirname } from "node:path";
 
 import { hashFileSet, sha256Text } from "../../shared/hash.js";
@@ -184,14 +189,13 @@ function workflowPlan(
   options: EvalOptions,
   executor: Executor | null,
   env: NodeJS.ProcessEnv,
-  trigger: boolean,
-  workspaceInput = false,
+  paired?: { target: EvaluationTarget; inputMode: InputMode; installed: boolean },
 ): Pick<EvalPreview, "workflow"> {
   const rows: NonNullable<EvalPreview["workflow"]> = [];
   for (const task of bench.tasks) {
-    if (!task.workflow || (trigger && task.shouldTrigger === undefined)) continue;
+    if (!task.workflow || (!paired && task.shouldTrigger === undefined)) continue;
     const row = { taskId: task.id, fixture: task.fixture, ...task.workflow };
-    if (trigger) {
+    if (!paired) {
       rows.push({
         ...row,
         capture: "trigger-only",
@@ -200,13 +204,21 @@ function workflowPlan(
     } else if (task.workflow.runtime === "ocr-archive") {
       const toolEnv = options.sessionOptions?.env ?? env;
       const command = findExecutable(row.tool.command, toolEnv);
+      const fixtureProject = join(bench.dir, task.fixture, "project");
+      const overlays = paired.target.kind === "rules" ? paired.target.overlays : undefined;
+      const rulesSources = overlays
+        ? {
+            baseline: join(overlays.baseline ?? fixtureProject, "AGENTS.md"),
+            treatment: join(overlays.treatment ?? fixtureProject, "AGENTS.md"),
+          }
+        : undefined;
       let problem: string | undefined;
       const checks: Pick<
         (typeof rows)[number],
         "functionalCommand" | "functionalCommandCheck" | "toolSha256"
       > = {};
       try {
-        const origin = readOcrRuntime(bench.dir, join(bench.dir, task.fixture, "project"));
+        const origin = readOcrRuntime(bench.dir, fixtureProject, !!rulesSources);
         checks.toolSha256 = origin.binarySha256;
         checks.functionalCommand = origin.functionalCommand;
         const [functional] = origin.functionalCommand;
@@ -218,14 +230,21 @@ function workflowPlan(
             : "unavailable";
         }
         if (
-          process.platform === "win32" ||
           options.agent !== "codex" ||
           executor?.describe().kind !== "cli" ||
-          !workspaceInput
+          !supportsOcrWorkspace(paired.inputMode, paired.target.kind, paired.installed)
         )
           throw new Error(
-            "The built-in template requires Codex with installed Skill delivery on macOS or Linux.",
+            "The built-in template requires Codex workspace input on macOS or Linux, with installed Skill delivery or AGENTS.md rules overlays.",
           );
+        if (rulesSources) {
+          for (const dir of new Set([
+            fixtureProject,
+            dirname(rulesSources.baseline),
+            dirname(rulesSources.treatment),
+          ]))
+            readOcrProjectRulesSha256(dir);
+        }
         if (!command) throw new Error("Local ocr executable not found on PATH.");
         verifyOcrBinary(command, origin.binarySha256);
         if (checks.functionalCommandCheck === "unavailable")
@@ -236,6 +255,7 @@ function workflowPlan(
       rows.push({
         ...row,
         ...checks,
+        ...(rulesSources ? { rulesSources } : {}),
         ...(command ? { toolPath: command } : {}),
         capture: problem ? "unavailable" : "available",
         reason:
@@ -376,7 +396,7 @@ function resolveTriggerInputs(
     skills: competitors,
   };
   const preview: EvalPreview = {
-    ...workflowPlan(bench, options, executor, env, true),
+    ...workflowPlan(bench, options, executor, env),
     measurementScope: scope,
     mode: "trigger",
     target: {
@@ -639,7 +659,7 @@ export function resolveEvalInputs(
     targetDirs: [target.sourceDir, ...(baselineTarget ? [baselineTarget.sourceDir] : [])],
   });
   const preview: EvalPreview = {
-    ...workflowPlan(bench, options, executor, env, false, installed && inputMode === "workspace"),
+    ...workflowPlan(bench, options, executor, env, { target, inputMode, installed }),
     measurementScope: scope,
     mode: installed ? "installed" : "inject",
     agentPreflight,

@@ -301,8 +301,12 @@ export function evaluationPlanLines(resolved: ResolvedEvalInputs): string[] {
         );
       else if (row.functionalCommandCheck === "unavailable")
         log("  Functional preflight: executable unavailable. Functional result pending.");
+      if (row.rulesSources) {
+        log(`  Baseline AGENTS.md source: ${row.rulesSources.baseline}`);
+        log(`  Treatment AGENTS.md source: ${row.rulesSources.treatment}`);
+      }
       log(
-        `  Evidence: _transcript.jsonl, final workspace, rules ${row.fixture}/${row.rules}${row.previousReview ? `, prior review ${row.fixture}/${row.previousReview}` : ""}`,
+        `  Evidence: _transcript.jsonl, final workspace, rules ${row.rulesSources ? row.rules + " in each trial" : row.fixture + "/" + row.rules}${row.previousReview ? `, prior review ${row.fixture}/${row.previousReview}` : ""}`,
       );
       if (row.runtime === "ocr-archive")
         log(
