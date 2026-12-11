@@ -17,6 +17,7 @@ import {
   snapshot,
 } from "./archive.js";
 import { type Round, delegationTranscript, readDelegation } from "./delegation.js";
+import { OCR_PROJECT_DIRECTORY } from "./layout.js";
 import { FINAL_POLICY, PRIOR_EVIDENCE, priorReview, readTrialBase } from "./prior-review.js";
 
 type Check = WorkflowSummary["checks"][number];
@@ -245,7 +246,7 @@ export function inspectOcrCase(path: string, native = false, sealedScope?: Workt
     functional: join(archive.root, "verifier.txt"),
     transcript: join(archive.root, delegationTranscript(native)),
     delegateEvents: join(archive.root, EVENTS),
-    finalProject: join(archive.root, "project"),
+    finalProject: join(archive.root, OCR_PROJECT_DIRECTORY),
     finalPolicy: join(archive.root, FINAL_POLICY),
     priorReview: PRIOR_EVIDENCE.map((file) => join(archive.root, file)),
     setupCalls: calls.setup.map((file) => join(archive.root, file)),

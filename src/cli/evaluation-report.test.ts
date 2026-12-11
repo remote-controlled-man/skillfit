@@ -22,6 +22,7 @@ import { ExperimentSession } from "../evaluation/records/session.js";
 import { collectEvaluationTarget } from "../resources/experiment.js";
 import { loadBench } from "../bench/read.js";
 import { ExecutorFailure, type Executor } from "../agents/contracts.js";
+import { triggerDetection } from "../agents/observation/trigger-contract.js";
 
 const CLI = fileURLToPath(new URL("./main.js", import.meta.url));
 async function fixture(t: TestContext, ids: string[]) {
@@ -149,6 +150,118 @@ test("revision report leads with regressions and connects audited checks to both
   assert.deepEqual(observedFiles(run, "manifest.json"), before);
   assert.equal(f.cli(run, ["--json"]).stdout, jsonBefore.stdout);
   assert.equal(f.calls(), 6, "reading reports makes no additional executor calls");
+});
+
+test("paired report explains saved Skill reads from sealed transcript evidence", async (t) => {
+  const f = await fixture(t, [
+    "read",
+    "not-read",
+    "ambiguous",
+    "missing",
+    "truncated",
+    "offline-match",
+  ]);
+  writeFileSync(
+    join(f.skill, "SKILL.md"),
+    "---\nname: observe-read\ndescription: Offline read evidence fixture.\n---\nRead instructions.\n",
+  );
+  const path = "project-skills/observe-read/SKILL.md";
+  const protocol = triggerDetection("codex-items", ["observe-read"], [path]);
+  const header = { type: "thread.started" };
+  const complete = { type: "turn.completed" };
+  const sensitive = "fixture-transcript-private-only";
+  const command = (text: string, type = "item.completed") => ({
+    type,
+    item: { id: "command", type: "command_execution", command: text, exit_code: 0 },
+  });
+  const observations: Record<string, { events?: object[]; saved?: boolean }> = {
+    read: { saved: true, events: [header, command(`pwd && cat ${path}`), complete] },
+    "not-read": { saved: false, events: [header, command("cat AGENTS.md"), complete] },
+    ambiguous: { events: [header, command(`python -c '${sensitive}'`), complete] },
+    missing: {},
+    truncated: { events: [header, command(`cat ${path}`, "item.started")] },
+    "offline-match": { events: [header, command(`cat ${path}`), complete] },
+  };
+  let calls = 0;
+  const run = async (group: string, recordedProtocol: boolean) => {
+    await runEval({
+      skillPath: f.skill,
+      bench: f.bench,
+      mode: "installed",
+      skillInstallDir: "project-skills",
+      executor: {
+        describe: () => ({
+          kind: "mock",
+          model: "offline-read-evidence",
+          ...(recordedProtocol ? { triggerDetection: protocol } : {}),
+        }),
+        run: async (_prompt, workdir) => {
+          calls++;
+          const id = basename(dirname(dirname(workdir!)));
+          const observation = observations[id]!;
+          return {
+            output: "skillfit-ok",
+            ...(observation.events
+              ? { rawOutput: observation.events.map((event) => JSON.stringify(event)).join("\n") }
+              : {}),
+            ...(observation.saved !== undefined ? { skillTriggered: observation.saved } : {}),
+            tokens: { input: 7, cachedInput: 0, output: 1 },
+          };
+        },
+      },
+      trials: 1,
+      runsRoot: f.runsRoot,
+      runGroup: group,
+      dryRun: false,
+      yes: true,
+      log: () => {},
+    });
+    return join(f.runsRoot, group);
+  };
+  const native = await run("read-evidence", true);
+  const legacy = await run("legacy-read", false);
+  const retained = observedFiles(native, "manifest.json");
+  const result = f.cli(native);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /## Skill read evidence/);
+  assert.match(result.stdout, /read \/ treatment 1 \| Observed.*line 2/);
+  assert.match(result.stdout, /not-read \/ treatment 1 \| Not observed.*complete/i);
+  assert.match(result.stdout, /ambiguous \/ treatment 1 \| Unknown.*unsupported command.*line 2/i);
+  assert.match(result.stdout, /missing \/ treatment 1 \| Unknown.*no sealed transcript/i);
+  assert.match(result.stdout, /truncated \/ treatment 1 \| Unknown.*completion.*line 2/i);
+  assert.match(
+    result.stdout,
+    /offline-match \/ treatment 1 \| Unknown.*offline detector reports Observed/,
+  );
+  assert.match(result.stdout, /\]\(ambiguous\/treatment\/trial-1\/_transcript\.jsonl\)/);
+  assert.doesNotMatch(result.stdout, new RegExp(sensitive));
+  const json = f.cli(native, ["--json"]);
+  assert.equal(json.status, 0, json.stderr);
+  const saved = JSON.parse(json.stdout);
+  assert.equal(saved.evidence.verified, true);
+  const diagnosis = saved.evidence.skillReads.find(
+    (row: { taskId: string; arm: string }) => row.taskId === "ambiguous" && row.arm === "treatment",
+  );
+  assert.equal(diagnosis.status, "unknown");
+  assert.deepEqual(diagnosis.diagnostic.issues, [{ reason: "unsupported-command", lines: [2] }]);
+  assert.doesNotMatch(JSON.stringify(saved.evidence.skillReads), new RegExp(sensitive));
+  assert.deepEqual(observedFiles(native, "manifest.json"), retained);
+  assert.equal(calls, 24);
+
+  const old = f.cli(legacy);
+  assert.equal(old.status, 0, old.stderr);
+  assert.match(
+    old.stdout,
+    /ambiguous \/ treatment 1 \| Unknown.*no saved Skill-read detection protocol/i,
+  );
+  assert.match(old.stdout, /\]\(ambiguous\/treatment\/trial-1\/_transcript\.jsonl\)/);
+
+  writeFileSync(join(native, "ambiguous", "treatment", "trial-1", "_transcript.jsonl"), "tampered");
+  const unverified = f.cli(native, ["--json"]);
+  assert.equal(unverified.status, 0, unverified.stderr);
+  const evidence = JSON.parse(unverified.stdout).evidence;
+  assert.equal(evidence.verified, false);
+  assert.equal(evidence.skillReads, undefined);
 });
 
 test("comparison summary keeps executor errors out of quality regressions and directs the user to error receipts", async (t) => {

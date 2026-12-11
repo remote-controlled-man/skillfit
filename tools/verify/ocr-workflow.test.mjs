@@ -14,8 +14,10 @@ test("OCR workflow example renders run evidence for passing, failing, and unknow
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const result = spawnSync(process.execPath, ["benches/contrib/ocr-workflow/demo.mjs", root], {
     encoding: "utf8",
-    timeout: 25_000,
+    // The demo runs twelve synthetic trials with Git and verifier subprocesses.
+    timeout: 120_000,
   });
+  assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const report = readFileSync(join(root, "report.md"), "utf8");
   assert.match(report, /Synthetic harness run/);

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { OCR_PROJECT_DIRECTORY } from "./layout.js";
 
 export type Fields = Record<string, unknown>;
 
@@ -100,7 +101,7 @@ export class Archive {
   }
 }
 
-export const GATE = "project/.scratch/ocr-gate";
+export const GATE = `${OCR_PROJECT_DIRECTORY}/.scratch/ocr-gate`;
 export const EVENTS = `${GATE}/delegate-events`;
 
 export interface FileEvidence {
@@ -129,8 +130,8 @@ function inspectable(path: string): boolean {
 }
 
 export function archiveGit(archive: Archive) {
-  const project = archive.path("project");
-  const gitDir = archive.path("project/.git");
+  const project = archive.path(OCR_PROJECT_DIRECTORY);
+  const gitDir = archive.path(`${OCR_PROJECT_DIRECTORY}/.git`);
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
@@ -210,8 +211,9 @@ export function snapshot(archive: Archive, startingCommit?: string): Worktree {
     let bytes: Buffer | undefined;
     let executable = false;
     try {
-      bytes = archive.bytes(`project/${path}`);
-      executable = (lstatSync(archive.path(`project/${path}`)).mode & 0o100) !== 0;
+      const projectFile = `${OCR_PROJECT_DIRECTORY}/${path}`;
+      bytes = archive.bytes(projectFile);
+      executable = (lstatSync(archive.path(projectFile)).mode & 0o100) !== 0;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }

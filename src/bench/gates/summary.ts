@@ -10,6 +10,8 @@ export interface VerifierSummary {
 }
 
 export type CheckStatus = "passed" | "failed" | "unknown";
+export const WORKFLOW_EVIDENCE_MISSING = "workflow-evidence-missing";
+
 export interface WorkflowSummary {
   functional: CheckStatus;
   checks: { name: string; status: CheckStatus; detail: string }[];

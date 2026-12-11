@@ -50,7 +50,6 @@ import {
   installNativeDiffTool,
   nativeDiffDescriptor,
   NATIVE_DIFF_GUIDANCE,
-  NATIVE_DIFF_DIRECTORY,
   snapshotNativeDiffTool,
 } from "../targets/native-diff.js";
 import type { Bench } from "../../bench/contracts.js";
@@ -74,7 +73,8 @@ import {
   type SpendingBudget,
 } from "./budget.js";
 import { summarizeInvocationCosts } from "../measurement/invocation-costs.js";
-import { prepareOcrTrial } from "../records/ocr-workspace/runtime.js";
+import { isOcrArchive, trialWorkdir } from "../records/ocr-workspace/layout.js";
+import { startOcrTrial } from "../records/ocr-workspace/trial.js";
 
 export interface ExperimentPlan {
   component?: ComponentMetadata;
@@ -136,26 +136,25 @@ export async function runTrial(
   createTrialWorkspace(join(bench.dir, task.fixture), runDir, {
     removeMockMarker: executor.describe().kind !== "mock",
   });
-  const ocr = task.workflow?.runtime === "ocr-archive";
-  const project = ocr ? join(runDir, "project") : runDir;
-  let localToolPath: string | undefined;
-  let ocrGitInitialized = false;
-  if (ocr) {
-    const tool = plan.ocrToolPaths?.[taskId];
-    if (inputMode !== "workspace" || !plan.skillInstallDir || !tool)
-      throw new Error("OCR trial has no planned local capture and installed Skill delivery.");
-    ocrGitInitialized = await gitInit(project);
-    if (ocrGitInitialized) {
-      const exclusions = [...new Set([plan.skillInstallDir, NATIVE_DIFF_DIRECTORY])];
-      localToolPath = prepareOcrTrial(bench.dir, runDir, tool, exclusions);
-    }
-  }
+  const ocr = isOcrArchive(task.workflow);
+  const project = trialWorkdir(runDir, task.workflow);
+  const overlay = target.overlays[condition];
+  const ocrTrial = ocr
+    ? await startOcrTrial({
+        benchDir: bench.dir,
+        runDir,
+        delivery: { inputMode, targetKind: target.kind, installed: !!plan.skillInstallDir },
+        tool: plan.ocrToolPaths?.[taskId],
+        overlay,
+        skillInstallDir: plan.skillInstallDir,
+      })
+    : undefined;
+  const localToolPath = ocrTrial?.localToolPath;
   // Keep the prompt byte-identical across conditions. Workspace configuration is copied only after
   // taking the fixture snapshot, so a rules or MCP treatment is discovered through the agent's real
   // project configuration loader instead of being disclosed in treatment-only prompt text.
   const snapshot = inputMode === "snapshot" ? snapshotRepoFiles(runDir) : "";
-  const overlay = target.overlays[condition];
-  if (overlay) applyOverlay(overlay, project);
+  if (!ocr && overlay) applyOverlay(overlay, project);
   if (plan.skillInstallDir) {
     const destination = installedSkillDestination(project, plan.skillInstallDir, target.name);
     if (existsSync(destination))
@@ -164,7 +163,7 @@ export async function runTrial(
       installSkillResources(target, project, plan.skillInstallDir);
     installNativeDiffTool(project);
   }
-  const gitInitialized = ocr ? ocrGitInitialized : await gitInit(runDir);
+  const gitInitialized = ocrTrial?.gitInitialized ?? (await gitInit(runDir));
   throwIfEvaluationInterrupted();
 
   const taskPromptText = readFileSync(join(bench.dir, task.prompt), "utf8");

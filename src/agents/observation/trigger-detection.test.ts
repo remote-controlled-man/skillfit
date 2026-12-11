@@ -296,6 +296,31 @@ test("Codex requires complete successful command evidence for && and leaves ambi
   }
 });
 
+test("Codex does not infer a Skill read from an explicitly failed standalone command", () => {
+  const command = "cat .agents/skills/review/SKILL.md";
+  const completed = (outcome: { status?: string; exit_code?: number }) => ({
+    type: "item.completed",
+    item: { id: "read", type: "command_execution", command, ...outcome },
+  });
+  const terminal = { type: "turn.completed" };
+  for (const outcome of [{ exit_code: 1 }, { status: "failed" }]) {
+    assert.deepEqual(observe("codex-items", [completed(outcome), terminal]), {
+      status: "unknown",
+      complete: false,
+      matchedIdentity: null,
+      eventLines: [],
+    });
+  }
+  for (const outcome of [{ status: "completed", exit_code: 0 }, {}]) {
+    assert.equal(observe("codex-items", [completed(outcome), terminal]).status, "observed");
+  }
+  assert.equal(
+    observe("codex-items", [completed({ exit_code: 1 }), completed({ exit_code: 0 }), terminal])
+      .status,
+    "observed",
+  );
+});
+
 test("Shell expressions and unsupported reads stay unknown instead of being evaluated", () => {
   for (const command of [
     'cat "$SKILL/SKILL.md"',

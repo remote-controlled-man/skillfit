@@ -14,7 +14,7 @@ import {
 } from "../measurement/scope.js";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { getAgent } from "../../agents/matrix.js";
 import { parseFrontmatter } from "../../resources/frontmatter.js";
 import { parseTriggerDetection } from "../../agents/observation/trigger-contract.js";
@@ -53,7 +53,8 @@ import {
 import { CASE_PREFLIGHT_POLICY } from "./preflight.js";
 import { validateCallBudget } from "../records/session.js";
 import { withSampling } from "../../agents/contracts.js";
-import { readOcrRuntime, verifyOcrBinary } from "../records/ocr-workspace/runtime.js";
+import { isOcrArchive } from "../records/ocr-workspace/layout.js";
+import { previewOcrWorkflow } from "../records/ocr-workspace/trial.js";
 import { basename, dirname } from "node:path";
 
 import { hashFileSet, sha256Text } from "../../shared/hash.js";
@@ -184,63 +185,34 @@ function workflowPlan(
   options: EvalOptions,
   executor: Executor | null,
   env: NodeJS.ProcessEnv,
-  trigger: boolean,
-  workspaceInput = false,
+  paired?: { target: EvaluationTarget; inputMode: InputMode; installed: boolean },
 ): Pick<EvalPreview, "workflow"> {
   const rows: NonNullable<EvalPreview["workflow"]> = [];
   for (const task of bench.tasks) {
-    if (!task.workflow || (trigger && task.shouldTrigger === undefined)) continue;
+    if (!task.workflow || (!paired && task.shouldTrigger === undefined)) continue;
     const row = { taskId: task.id, fixture: task.fixture, ...task.workflow };
-    if (trigger) {
+    if (!paired) {
       rows.push({
         ...row,
         capture: "trigger-only",
         reason: "This mode observes Skill reads only.",
       });
-    } else if (task.workflow.runtime === "ocr-archive") {
-      const toolEnv = options.sessionOptions?.env ?? env;
-      const command = findExecutable(row.tool.command, toolEnv);
-      let problem: string | undefined;
-      const checks: Pick<
-        (typeof rows)[number],
-        "functionalCommand" | "functionalCommandCheck" | "toolSha256"
-      > = {};
-      try {
-        const origin = readOcrRuntime(bench.dir, join(bench.dir, task.fixture, "project"));
-        checks.toolSha256 = origin.binarySha256;
-        checks.functionalCommand = origin.functionalCommand;
-        const [functional] = origin.functionalCommand;
-        if (!isAbsolute(functional) && functional.includes("/")) {
-          checks.functionalCommandCheck = "deferred";
-        } else {
-          checks.functionalCommandCheck = findExecutable(functional, toolEnv)
-            ? "executable-only"
-            : "unavailable";
-        }
-        if (
-          process.platform === "win32" ||
-          options.agent !== "codex" ||
-          executor?.describe().kind !== "cli" ||
-          !workspaceInput
-        )
-          throw new Error(
-            "The built-in template requires Codex with installed Skill delivery on macOS or Linux.",
-          );
-        if (!command) throw new Error("Local ocr executable not found on PATH.");
-        verifyOcrBinary(command, origin.binarySha256);
-        if (checks.functionalCommandCheck === "unavailable")
-          throw new Error(`Functional command executable is unavailable: ${functional}`);
-      } catch (error) {
-        problem = (error as Error).message;
-      }
+    } else if (isOcrArchive(task.workflow)) {
       rows.push({
         ...row,
-        ...checks,
-        ...(command ? { toolPath: command } : {}),
-        capture: problem ? "unavailable" : "available",
-        reason:
-          problem ??
-          "Will match Codex command events with local OCR delegate responses and final file bytes.",
+        ...previewOcrWorkflow({
+          benchDir: bench.dir,
+          fixtureDir: join(bench.dir, task.fixture),
+          cliCodex: options.agent === "codex" && executor?.describe().kind === "cli",
+          delivery: {
+            inputMode: paired.inputMode,
+            targetKind: paired.target.kind,
+            installed: paired.installed,
+          },
+          overlays: paired.target.overlays,
+          toolName: row.tool.command,
+          env: options.sessionOptions?.env ?? env,
+        }),
       });
     } else if (executor?.describe().kind === "mock") {
       rows.push({
@@ -376,7 +348,7 @@ function resolveTriggerInputs(
     skills: competitors,
   };
   const preview: EvalPreview = {
-    ...workflowPlan(bench, options, executor, env, true),
+    ...workflowPlan(bench, options, executor, env),
     measurementScope: scope,
     mode: "trigger",
     target: {
@@ -639,7 +611,7 @@ export function resolveEvalInputs(
     targetDirs: [target.sourceDir, ...(baselineTarget ? [baselineTarget.sourceDir] : [])],
   });
   const preview: EvalPreview = {
-    ...workflowPlan(bench, options, executor, env, false, installed && inputMode === "workspace"),
+    ...workflowPlan(bench, options, executor, env, { target, inputMode, installed }),
     measurementScope: scope,
     mode: installed ? "installed" : "inject",
     agentPreflight,

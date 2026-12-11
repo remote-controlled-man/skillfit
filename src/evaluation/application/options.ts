@@ -23,6 +23,7 @@ export interface EvalPreview {
       functionalCommandCheck?: "executable-only" | "deferred" | "unavailable";
       toolPath?: string;
       toolSha256?: string;
+      rulesSources?: { baseline: string; treatment: string };
     })[];
   mode: "inject" | "installed" | "trigger";
   target: {

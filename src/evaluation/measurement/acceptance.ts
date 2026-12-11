@@ -16,6 +16,31 @@ import {
   type ComponentMetadata,
 } from "./policy.js";
 import { efficiencyEvidence } from "./efficiency.js";
+import type { SkillReadTraceIssue } from "../../agents/observation/trigger-observer.js";
+import type { TriggerEvidence } from "../../agents/observation/trigger-contract.js";
+
+export interface PairedSkillReadEvidence {
+  taskId: string;
+  trial: number;
+  arm: "baseline" | "treatment";
+  status: TriggerEvidence["status"];
+  transcript: string | null;
+  diagnostic:
+    | ({ source: "offline"; issues: SkillReadTraceIssue[] } & Pick<
+        TriggerEvidence,
+        "status" | "complete" | "eventLines"
+      >)
+    | {
+        source: "unavailable";
+        reason:
+          | "missing-invocation"
+          | "missing-transcript"
+          | "missing-protocol"
+          | "unsupported-protocol"
+          | "missing-workspace"
+          | "unreadable-transcript";
+      };
+}
 
 export interface AcceptanceReason {
   code: string;
@@ -29,11 +54,13 @@ export interface EvidenceAudit {
   replayedDeliveries: number;
   replayRequested: boolean;
   policyBound: boolean;
+  skillReads?: PairedSkillReadEvidence[];
   workflow?: (WorkflowSummary & {
     taskId: string;
     trial: number;
     arm: "baseline" | "treatment";
     skillRead: boolean | null;
+    missingEvidenceError?: true;
     transcript: string | null;
     verifier: string | null;
     priorReview: string | null;

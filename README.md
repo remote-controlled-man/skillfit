@@ -277,6 +277,8 @@ node dist/cli.js eval ./context7-experiment --bench ./my-context7-bench --agent 
 
 Start with `skillfit mcp check` for server discovery and catalog auditing; it calls no tool. Then measure outcomes with the [rules and MCP workflow](docs/guides/experiment-workflow.md#rules-and-mcp-overlays). For Codex MCP trials, a per-run trust override loads the disposable project config without changing user config.
 
+For OpenCodeReview (OCR), `0.16.5` can [turn a saved run into a case and replay it offline](docs/guides/bench-authoring.md#draft-a-bench-from-an-ocr-workspace-archive). Build a [checkout containing the current source changes](docs/README.md#choose-your-build) to [compare two project `AGENTS.md` versions on the same case](docs/guides/experiment-workflow.md#compare-project-rules-with-an-imported-ocr-bench) or [diagnose an unknown Skill read](docs/reference/evaluation-reports.md#skill-read-evidence).
+
 ## Share an evaluation
 
 Try a saved synthetic report, then use the manifest or directory printed by your own run:

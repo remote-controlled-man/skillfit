@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { WORKFLOW_EVIDENCE_MISSING } from "../../../bench/gates/summary.js";
 import {
   Archive,
   EVENTS,
@@ -29,6 +30,7 @@ import {
   snapshot,
 } from "./archive.js";
 import { inspectOcrCase } from "./index.js";
+import { OCR_PROJECT_DIRECTORY } from "./layout.js";
 import {
   FINAL_POLICY,
   PRIOR_EVIDENCE,
@@ -54,7 +56,7 @@ function requiredBytes(archive: Archive, path: string, subject: string) {
   }
 }
 
-export function readOcrRuntime(bench: string, startingProject?: string) {
+export function readOcrRuntime(bench: string, startingProject?: string, compareRules = false) {
   const archive = new Archive(bench);
   const project = startingProject ? new Archive(startingProject) : undefined;
   const origin = archive.json(ORIGIN);
@@ -82,6 +84,22 @@ export function readOcrRuntime(bench: string, startingProject?: string) {
   const command: [string, ...string[]] = [executable, ...parameters];
   if (!isDigest(binarySha256)) return invalid("binarySha256", "archived OCR SHA-256");
   if (!isDigest(sourceFingerprint)) return invalid("sourceFingerprint", "prior review SHA-256");
+  let archivedRulesSha256: string | undefined;
+  if (compareRules) {
+    const { rulesSha256 } = origin;
+    if (!isDigest(rulesSha256)) return invalid("rulesSha256", "archived AGENTS.md SHA-256");
+    const handoff = archive.json("ocr-import.json");
+    if (
+      handoff?.kind !== "skillfit.ocr-bench-import" ||
+      handoff.schemaVersion !== 1 ||
+      object(handoff.rules)?.sha256 !== rulesSha256 ||
+      object(handoff.priorReview)?.fingerprint !== sourceFingerprint
+    )
+      throw new Error(
+        "ocr-import.json does not bind the archived AGENTS.md SHA-256 to this prior review.",
+      );
+    archivedRulesSha256 = rulesSha256;
+  }
   const baseFiles = object(origin.gitBaseFiles);
   if (!baseFiles || !Object.hasOwn(baseFiles, "AGENTS.md"))
     return invalid("gitBaseFiles", "the starting fixture files and SHA-256 hashes");
@@ -150,6 +168,7 @@ export function readOcrRuntime(bench: string, startingProject?: string) {
     functionalCommand: command,
     binarySha256,
     sourceFingerprint,
+    archivedRulesSha256,
     inputs,
     sourceReceipt,
     previousRequirements: textField("previousRequirements"),
@@ -165,16 +184,30 @@ export function verifyOcrBinary(path: string, expected: string): void {
     throw new Error("The local OCR executable does not match the archived OCR binary SHA-256.");
 }
 
+export function readOcrProjectRulesSha256(dir: string): string {
+  if (existsSync(join(dir, "AGENTS.override.md")))
+    throw new Error(
+      `OCR rule comparisons require AGENTS.md without a root AGENTS.override.md: ${dir}.`,
+    );
+  const bytes = requiredBytes(new Archive(dir), "AGENTS.md", "OCR project rules");
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(`OCR project rules must be UTF-8: ${join(dir, "AGENTS.md")}.`);
+  }
+  return sha256(bytes);
+}
+
 export function prepareOcrTrial(
   bench: string,
   runDir: string,
   binary: string,
   harnessExcludes: string[],
+  origin: ReturnType<typeof readOcrRuntime>,
 ) {
   const root = realpathSync(runDir);
   const local = new Archive(root);
-  const project = local.path("project");
-  const origin = readOcrRuntime(bench, project);
+  const project = local.path(OCR_PROJECT_DIRECTORY);
   verifyOcrBinary(binary, origin.binarySha256);
   appendFileSync(
     join(project, ".git", "info", "exclude"),
@@ -183,7 +216,7 @@ export function prepareOcrTrial(
       "\n",
   );
   for (const input of origin.inputs) {
-    const path = "project/" + input.path;
+    const path = `${OCR_PROJECT_DIRECTORY}/${input.path}`;
     if (input.status === "modified") {
       writeFileSync(local.path(path), input.content);
     } else {
@@ -222,8 +255,29 @@ export function prepareOcrTrial(
     };
     return { guidance, policy, recorded: { ...policy, rulesIdentity: policy.binarySha256 } };
   };
-  const previous = encodePolicy(origin.previousRequirements, origin.previousGuidance);
-  const current = encodePolicy(origin.requirements, origin.currentGuidance);
+  // Bind the old receipt to the archived rules and new reviews to the rules
+  // delivered in this arm using the existing replayable guidance digests.
+  const withProjectRules = (entries: typeof origin.currentGuidance, digest: string | undefined) =>
+    digest === undefined
+      ? entries
+      : [
+          ...entries,
+          {
+            source: `${OCR_PROJECT_DIRECTORY}/AGENTS.md`,
+            body: `${OCR_PROJECT_DIRECTORY}/AGENTS.md SHA-256: ${digest}\n`,
+          },
+        ];
+  const previous = encodePolicy(
+    origin.previousRequirements,
+    withProjectRules(origin.previousGuidance, origin.archivedRulesSha256),
+  );
+  const current = encodePolicy(
+    origin.requirements,
+    withProjectRules(
+      origin.currentGuidance,
+      origin.archivedRulesSha256 === undefined ? undefined : readOcrProjectRulesSha256(project),
+    ),
+  );
   const initial = reviewIdentity(
     project,
     start.base,
@@ -281,7 +335,7 @@ export function prepareOcrTrial(
 }
 
 function observedInput(archive: Archive) {
-  const project = archive.path("project");
+  const project = archive.path(OCR_PROJECT_DIRECTORY);
   const state = snapshot(archive, readTrialBase(archive));
   const source = archive.json(FINAL_POLICY);
   if (
@@ -311,7 +365,7 @@ function observedInput(archive: Archive) {
 export function delegate(argv: string[], launcher: string): void {
   const archive = new Archive(dirname(dirname(fileURLToPath(launcher))));
   const config = archive.json(LOCAL_TOOL);
-  const project = archive.path("project");
+  const project = archive.path(OCR_PROJECT_DIRECTORY);
   const action = argv[1];
   const supported = argv[0] === "delegate" && (action === "preview" || action === "rule");
   const information = argv.length === 1 && (argv[0] === "--version" || argv[0] === "--help");
@@ -346,7 +400,7 @@ export function delegate(argv: string[], launcher: string): void {
   ) {
     const inputs = before.files.map((file) => {
       if (file.status === "deleted") return { ...file, contentStatus: "deleted", content: null };
-      const content = archive.text("project/" + file.path);
+      const content = archive.text(`${OCR_PROJECT_DIRECTORY}/${file.path}`);
       return content !== undefined && sha256(content) === file.sha256
         ? { ...file, contentStatus: "text", content }
         : file;
@@ -405,7 +459,7 @@ export function verifyTrial(runDir: string): void {
     if (saved.base !== readTrialBase(archive))
       throw new Error("Sealed final OCR file scope does not match the starting Git baseline.");
     for (const file of saved.files) {
-      const name = "project/" + file.path;
+      const name = `${OCR_PROJECT_DIRECTORY}/${file.path}`;
       if (file.status === "deleted") {
         try {
           lstatSync(archive.path(name));
@@ -429,8 +483,8 @@ export function verifyTrial(runDir: string): void {
   const scratch = mkdtempSync(join(tmpdir(), "skillfit-ocr-functional-"));
   try {
     // Tests can write caches or fixtures. Grade OCR against the delivered tree.
-    const project = join(scratch, "project");
-    const delivery = join(runDir, "project");
+    const project = join(scratch, OCR_PROJECT_DIRECTORY);
+    const delivery = join(runDir, OCR_PROJECT_DIRECTORY);
     cpSync(delivery, project, {
       recursive: true,
       verbatimSymlinks: true,
@@ -469,6 +523,7 @@ export function verifyTrial(runDir: string): void {
         JSON.stringify({
           kind: "skillfit.verifier-error",
           schemaVersion: 1,
+          ...(test.status !== null ? { reason: WORKFLOW_EVIDENCE_MISSING } : {}),
           message:
             test.error?.message ??
             (test.signal

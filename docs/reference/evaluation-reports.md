@@ -91,6 +91,38 @@ when required workflow evidence is missing, excluding that pair from the grade
 while preserving its functional result in the workflow section. The runnable
 example is in `benches/contrib/ocr-workflow` in the source checkout.
 
+In the current source build, the comparison summary highlights pairs where both arms failed the required
+workflow or both lack the evidence needed to grade it. It names the task, trial,
+checks and each arm's result. Investigate workflow activation and execution or
+collect the missing evidence before planning more calls. A check that changes
+from passed to failed in a graded pair is shown as a regression, and the reverse
+as an improvement. These observations leave the paired grades, statistical
+verdict and adoption decision unchanged.
+
+Verifiers can attach the optional `workflow-evidence-missing` reason to a
+[version 1 verifier error](../schemas/verifier-error.schema.json). The audit uses
+the reason when the workflow is unknown, the functional result is known, and
+the verifier error was retained. The JSON workflow row then includes
+`missingEvidenceError: true`. The audit recognizes the original OCR error
+messages in older runs. Execution errors still take precedence in the report.
+
+## Skill read evidence
+
+In the current source build, verified native reports for installed Skill comparisons show the saved
+per-trial Skill-read status beside a separate offline diagnosis. The diagnosis
+uses the sealed Codex transcript, matching detection declarations and the
+recorded Agent work directory. It lists one-based transcript line numbers for
+observed reads and events the detector could not interpret. Report output links
+to the transcript and omits the recorded command text. An absent or incomplete
+trace, missing protocol, unsupported command, or failed standalone read can
+leave the status unknown.
+
+The JSON report carries these rows in `evidence.skillReads`. The offline
+diagnosis does not replace the original observation or enter the graded counts
+or adoption policy. A read trace is separate evidence from catalog discovery
+and workflow execution. Without the required sealed records, per-trial
+diagnostics are unavailable.
+
 ## Frozen measurement scope
 
 Unpublished source records can include optional `measurementScope` v1 in paired,

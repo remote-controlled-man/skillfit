@@ -1,4 +1,5 @@
 import { escapeMarkdown, workflowCells } from "./workflow-report.js";
+import { workflowStatus, type WorkflowSummary } from "../bench/gates/summary.js";
 import { measurementScopeText } from "../evaluation/measurement/scope.js";
 import { renderModelIdentityLines } from "../agents/observation/model-identity.js";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -149,15 +150,63 @@ type PairedEvaluation = Exclude<
 >;
 type PairedAssessment = Extract<PairedEvaluation, { quality: unknown }>;
 
-function observedTaskChanges(result: PairedAssessment) {
+function pairedWorkflowObservations(result: PairedAssessment) {
+  if (!result.evidence.verified || !result.evidence.workflow?.length) return [];
+  const rows = new Map(
+    result.evidence.workflow.map((row) => [`${row.taskId}/${row.trial}/${row.arm}`, row]),
+  );
+  return (result.evidence.pairs ?? []).flatMap((pair) => {
+    const prefix = `${pair.taskId}/${pair.trial}`;
+    const baseline = rows.get(`${prefix}/baseline`);
+    const treatment = rows.get(`${prefix}/treatment`);
+    if (
+      !baseline ||
+      !treatment ||
+      !pair.baseline.executorInvoked ||
+      !pair.treatment.executorInvoked
+    )
+      return [];
+    const status = workflowStatus(baseline);
+    const shared = status !== "passed" && status === workflowStatus(treatment) ? status : null;
+    const missingEvidenceErrors =
+      shared === "unknown"
+        ? Number(baseline.missingEvidenceError === true) +
+          Number(treatment.missingEvidenceError === true)
+        : 0;
+    const changedChecks: typeof pair.changedChecks = [];
+    if (pair.graded) {
+      for (const check of baseline.checks) {
+        const other = treatment.checks.find(({ name }) => name === check.name);
+        if (
+          other &&
+          check.status !== "unknown" &&
+          other.status !== "unknown" &&
+          check.status !== other.status
+        )
+          changedChecks.push({
+            name: check.name,
+            change: other.status === "failed" ? "regressed" : "improved",
+          });
+      }
+    }
+    return [{ baseline, treatment, shared, missingEvidenceErrors, changedChecks }];
+  });
+}
+
+type WorkflowObservations = ReturnType<typeof pairedWorkflowObservations>;
+
+function observedTaskChanges(result: PairedAssessment, workflow: WorkflowObservations) {
   // A failed audit can retain partial pairs; only a verified audit supports trial attribution.
   const pairs = result.evidence.verified ? (result.evidence.pairs ?? []) : [];
   return result.quality.tasks.map((task) => {
     const taskPairs = pairs.filter((pair) => pair.taskId === task.id && pair.graded);
+    const workflowPairs = workflow.filter((pair) => pair.baseline.taskId === task.id);
+    const sharedFailure = workflowPairs.some((pair) => pair.shared === "failed");
+    const sharedUnknown = workflowPairs.some((pair) => pair.shared === "unknown");
     const checks = (change: "improved" | "regressed") => [
       ...new Set([
         ...(change === "regressed" ? task.regressedFacets : task.improvedFacets).map((f) => f.name),
-        ...taskPairs.flatMap((pair) =>
+        ...[...taskPairs, ...workflowPairs].flatMap((pair) =>
           pair.changedChecks.filter((c) => c.change === change).map((c) => c.name),
         ),
       ]),
@@ -178,7 +227,17 @@ function observedTaskChanges(result: PairedAssessment) {
       taskPairs.some((pair) => (pair.scoreDelta ?? 0) > 0);
     const errors = task.baseline.errors + task.treatment.errors;
     const attributed = task.regressedPairs !== null && task.improvedPairs !== null;
-    return { task, regressed, improved, errors, regressedChecks, improvedChecks, attributed };
+    return {
+      task,
+      regressed,
+      improved,
+      errors,
+      regressedChecks,
+      improvedChecks,
+      attributed,
+      sharedFailure,
+      sharedUnknown,
+    };
   });
 }
 
@@ -245,6 +304,11 @@ function workflowEvidence(result: PairedAssessment): string[] {
     "## Workflow acceptance",
     "",
     "Functional checks, Skill reads, and workflow checks have separate evidence. Links are relative to the native run directory.",
+    ...(result.evidence.skillReads?.length
+      ? [
+          "See [Skill read evidence](#skill-read-evidence) for the recorded read status and transcript diagnostics.",
+        ]
+      : []),
     "",
     "| Scenario / trial | Function | Skill read | Workflow | Checks | Evidence |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -258,6 +322,64 @@ function workflowEvidence(result: PairedAssessment): string[] {
       ].filter(Boolean);
       const read = row.skillRead === null ? "Unknown" : row.skillRead ? "Observed" : "Not observed";
       return `| ${escapeMarkdown(row.taskId)} / ${row.arm} ${row.trial} | ${functional} | ${read} | ${status} | ${checks} | ${evidence.join(" · ")} |`;
+    }),
+    "",
+  ];
+}
+
+function skillReadEvidence(result: PairedAssessment): string[] {
+  const rows = result.evidence.verified ? result.evidence.skillReads : undefined;
+  if (!rows?.length) return [];
+  const statuses = { observed: "Observed", "not-observed": "Not observed", unknown: "Unknown" };
+  const unavailable = {
+    "missing-invocation": "No sealed Agent invocation with a terminal record.",
+    "missing-transcript": "No sealed transcript was retained.",
+    "missing-protocol": "No saved Skill-read detection protocol.",
+    "unsupported-protocol":
+      "The saved protocol is unsupported or does not bind the installed Skill.",
+    "missing-workspace": "The original Agent work directory or its recorded alias is unavailable.",
+    "unreadable-transcript": "The sealed transcript could not be read.",
+  };
+  const issues = {
+    "invalid-event": "Malformed or unsupported transcript event",
+    "unsupported-command": "Unsupported command for static Skill-read detection",
+    "unconfirmed-skill-read": "Skill read command did not report successful completion",
+    "unconfirmed-command-chain": "Command chain did not report successful completion",
+    "missing-session-start": "Session start missing",
+    "missing-turn-completion": "Turn completion missing",
+    "unfinished-command": "Command completion missing",
+    "invocation-failed": "Agent invocation ended with an error",
+  };
+  const at = (lines: number[]) => {
+    if (!lines.length) return "";
+    const extra = lines.length > 12 ? ` (+${lines.length - 12} in JSON)` : "";
+    return ` (line${lines.length === 1 ? "" : "s"} ${lines.slice(0, 12).join(", ")})${extra}`;
+  };
+  return [
+    "## Skill read evidence",
+    "",
+    "Saved read status is shown separately from offline diagnosis of sealed transcripts. Line numbers start at 1. Skill discovery in the Agent catalog and workflow execution are separate observations.",
+    "",
+    "| Task / arm / trial | Saved Skill read | Offline diagnosis | Evidence |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(({ taskId, arm, trial, status, diagnostic, transcript }) => {
+      const notes: string[] = [];
+      if (diagnostic.source === "unavailable") notes.push(unavailable[diagnostic.reason]);
+      else {
+        if (diagnostic.status !== status)
+          notes.push(`The offline detector reports ${statuses[diagnostic.status]}.`);
+        if (diagnostic.status === "observed")
+          notes.push(`Registered Skill read detected${at(diagnostic.eventLines)}.`);
+        else if (diagnostic.complete)
+          notes.push("Complete command trace. No registered Skill read detected.");
+        else notes.push("No registered Skill read could be confirmed.");
+        for (const issue of diagnostic.issues)
+          notes.push(`${issues[issue.reason]}${at(issue.lines)}.`);
+      }
+      const link = transcript
+        ? `[transcript](${transcript.split("/").map(encodeURIComponent).join("/")})`
+        : "—";
+      return `| ${escapeMarkdown(taskId)} / ${arm} ${trial} | ${statuses[status]} | ${notes.join(" ")} | ${link} |`;
     }),
     "",
   ];
@@ -316,10 +438,27 @@ function comparisonCosts(result: PairedAssessment): string[] {
   return lines;
 }
 
-function suggestedNextSteps(result: PairedEvaluation, hasRegressions: boolean): string[] {
+function suggestedNextSteps(
+  result: PairedEvaluation,
+  hasRegressions: boolean,
+  workflow: WorkflowObservations = [],
+): string[] {
   const actions: string[] = [];
   const reasons = new Set(result.acceptance.reasons.map((reason) => reason.code));
-  if (reasons.has("EXECUTION_ERRORS"))
+  const errors =
+    "quality" in result
+      ? result.quality.tasks.reduce(
+          (total, { baseline, treatment }) => total + baseline.errors + treatment.errors,
+          0,
+        )
+      : 0;
+  const missingEvidenceErrors = workflow.reduce(
+    (total, pair) => total + pair.missingEvidenceErrors,
+    0,
+  );
+  const onlyMissingEvidence =
+    result.status === "completed" && errors > 0 && errors === missingEvidenceErrors;
+  if (reasons.has("EXECUTION_ERRORS") && !onlyMissingEvidence)
     actions.push(
       "inspect the execution/verifier errors and retained receipts; repair the environment or inputs before declaring a fresh run. Keep stopped records intact.",
     );
@@ -327,6 +466,12 @@ function suggestedNextSteps(result: PairedEvaluation, hasRegressions: boolean): 
     actions.push(
       "inspect the retained session, ledger and stop reason before planning a fresh run. Keep this run intact; do not append replacement samples.",
     );
+  if (workflow.some((pair) => pair.shared === "failed"))
+    actions.push(
+      "inspect workflow activation and execution in the affected trials before scheduling more calls.",
+    );
+  if (workflow.some((pair) => pair.shared === "unknown"))
+    actions.push("collect missing workflow evidence for both arms before scheduling more calls.");
   if (hasRegressions)
     actions.push("inspect the regressed tasks and checks before accepting this change.");
   if (reasons.has("COST_LIMIT_EXCEEDED"))
@@ -352,7 +497,8 @@ function suggestedNextSteps(result: PairedEvaluation, hasRegressions: boolean): 
 }
 
 function comparisonSummary(result: PairedEvaluation): string[] {
-  const tasks = "quality" in result ? observedTaskChanges(result) : [];
+  const workflow = "quality" in result ? pairedWorkflowObservations(result) : [];
+  const tasks = "quality" in result ? observedTaskChanges(result, workflow) : [];
   const regressions = tasks.filter((item) => item.regressed);
   const list = (items: typeof tasks) =>
     items.length ? items.map(({ task }) => escapeMarkdown(task.id)).join(", ") : "none recorded";
@@ -381,6 +527,7 @@ function comparisonSummary(result: PairedEvaluation): string[] {
     return lines;
   }
   const hasRegressions = regressions.length > 0 || result.quality.regressedPairs > 0;
+  const nextSteps = suggestedNextSteps(result, hasRegressions, workflow);
   const observed = (change: "improved" | "regressed") => {
     const items = tasks.filter((item) => (change === "regressed" ? item.regressed : item.improved));
     const pairs =
@@ -392,12 +539,29 @@ function comparisonSummary(result: PairedEvaluation): string[] {
   lines.push(
     `- Observed regressions: ${observed("regressed")}`,
     `- Observed improvements: ${observed("improved")}`,
-    `- No observed change: ${list(tasks.filter((item) => item.attributed && !item.regressed && !item.improved && item.task.baseline.trials > 0))}`,
+    `- No observed change: ${list(tasks.filter((item) => item.attributed && !item.regressed && !item.improved && !item.sharedFailure && !item.sharedUnknown && item.task.baseline.trials > 0))}`,
     ...(tasks.some((item) => !item.attributed)
       ? [`- Pair attribution unrecorded: ${list(tasks.filter((item) => !item.attributed))}`]
       : []),
-    `- Next: ${suggestedNextSteps(result, hasRegressions)[0]}`,
+    `- Next: ${nextSteps[0]}`,
   );
+  for (const { baseline, treatment, shared } of workflow) {
+    if (!shared) continue;
+    const issue =
+      shared === "failed" ? "Required workflow failed" : "Required workflow evidence missing";
+    const describe = (label: string, row: WorkflowSummary) => {
+      const checks = row.checks
+        .filter((check) => check.status === shared)
+        .map(
+          ({ name, detail }) =>
+            `${escapeMarkdown(name)}: ${escapeMarkdown(detail.replaceAll(result.evidence.runDir, "[run]"))}`,
+        );
+      return `${label} (${shared === "failed" ? "Failed" : "Unknown"}): ${checks.join(" · ")}`;
+    };
+    lines.push(
+      `- ${issue} in both arms: ${escapeMarkdown(baseline.taskId)} / trial ${baseline.trial}. Function B/T: ${baseline.functional}/${treatment.functional}. ${describe("Baseline", baseline)} | ${describe("Treatment", treatment)}`,
+    );
+  }
   if ("quality" in result) {
     const quality = result.quality;
     const pairs = quality.tasks.reduce((count, task) => count + task.baseline.trials, 0);
@@ -414,10 +578,23 @@ function comparisonSummary(result: PairedEvaluation): string[] {
       "|---|---|---|---|---|",
     );
     const priority = (item: (typeof tasks)[number]) =>
-      item.regressed ? 0 : item.errors ? 1 : item.improved ? 2 : 3;
+      item.regressed
+        ? 0
+        : item.errors
+          ? 1
+          : item.sharedFailure || item.sharedUnknown
+            ? 2
+            : item.improved
+              ? 3
+              : 4;
     for (const item of [...tasks].sort((a, b) => priority(a) - priority(b))) {
       const { task } = item;
-      const changes = [item.regressed ? "regressed" : "", item.improved ? "improved" : ""]
+      const changes = [
+        item.regressed ? "regressed" : "",
+        item.improved ? "improved" : "",
+        item.sharedFailure ? "workflow failed in both arms" : "",
+        item.sharedUnknown ? "workflow evidence missing in both arms" : "",
+      ]
         .filter(Boolean)
         .join("; ");
       const checks = [
@@ -431,6 +608,7 @@ function comparisonSummary(result: PairedEvaluation): string[] {
     lines.push(
       "",
       ...workflowEvidence(result),
+      ...skillReadEvidence(result),
       ...comparisonCosts(result),
       ...comparisonEvidence(result),
     );
@@ -438,7 +616,7 @@ function comparisonSummary(result: PairedEvaluation): string[] {
   lines.push(
     "## Suggested next steps",
     "",
-    ...suggestedNextSteps(result, hasRegressions).map((step) => `- ${step}`),
+    ...nextSteps.map((step) => `- ${step}`),
     "",
     "## Adoption conditions",
     "",
@@ -553,6 +731,11 @@ export function renderEvalMarkdown(
     lines.push(
       "",
       "Observed means a long-body read was detected. Unobserved means no body read was detected; the description may still have been in the catalog. Counts cover surviving graded pairs only. A read does not establish benefit. These are not trigger precision or recall.",
+      ...(introduction.includes("## Skill read evidence")
+        ? []
+        : [
+            "Per-trial reasons and line references require verified native receipts and sealed transcripts.",
+          ]),
       "",
     );
   }

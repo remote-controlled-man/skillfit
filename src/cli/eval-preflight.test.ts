@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 import { runBenchInit } from "./bench.js";
@@ -122,7 +122,11 @@ test("workflow dry run identifies selected expectations, evidence and unsupporte
   assert.ok(!existsSync(f.base.runsRoot));
 });
 
-test("the saved report preserves functional results when workflow evidence is missing", async (t) => {
+async function workflowReport(
+  t: TestContext,
+  statuses: readonly [string, string],
+  options: { reportedError?: string; errorReason?: string; independentGrade?: boolean } = {},
+) {
   const f = await setup(t);
   const task = f.raw.tasks[0];
   writeFileSync(join(f.bench, task.fixture, "AGENTS.md"), "Allow local review.\n");
@@ -137,10 +141,24 @@ test("the saved report preserves functional results when workflow evidence is mi
   writeFileSync(
     f.verifier,
     source.replace(
-      "JSON.stringify({",
-      `JSON.stringify({ workflow: {
-    functional: "passed", checks: [{name: "execution", status: "unknown", detail: "Missing command transcript"}]
-  },`,
+      "console.log(JSON.stringify({ passed, checks }));\nprocess.exitCode = passed ? 0 : 1;",
+      `let status = 'passed';
+try { status = readFileSync(join(runDir, 'review-state.txt'), 'utf8'); } catch {}
+const detail = {
+  passed: 'Expected 1, observed 1 new round.',
+  failed: 'Expected 1, observed 0 new rounds.',
+  unknown: 'Missing command transcript.',
+}[status];
+const workflow = { functional: passed ? 'passed' : 'failed', checks: [
+  {name: 'execution', status, detail}
+] };
+const grade = passed && (${options.independentGrade === true} || status !== 'failed');
+console.log(JSON.stringify({ passed: grade, checks, workflow }));
+const error = ${JSON.stringify(options.reportedError ?? null)};
+if (status === 'unknown' && error)
+  console.log(JSON.stringify({schemaVersion:1, kind:'skillfit.verifier-error', message:error,
+    reason:${JSON.stringify(options.errorReason)}}));
+process.exitCode = grade ? 0 : 1;`,
     ),
   );
   await runEval({
@@ -148,18 +166,105 @@ test("the saved report preserves functional results when workflow evidence is mi
     executor: {
       describe: () => ({ kind: "mock", model: "workflow test" }),
       run: async (_prompt, dir) => {
+        const baseline = basename(dirname(dir)) === "baseline";
         writeFileSync(join(dir, "index.js"), "export const add = (a,b) => a+b;\n");
-        return { output: "done", tokens: { input: 10, cachedInput: 4, output: 2 } };
+        writeFileSync(join(dir, "review-state.txt"), statuses[baseline ? 0 : 1]);
+        return { output: "done", tokens: { input: baseline ? 10 : 20, cachedInput: 4, output: 2 } };
       },
     },
   });
-  const output: string[] = [];
-  await runEvalReport(join(f.base.runsRoot, f.base.runGroup), (line) => output.push(line));
-  const report = output.join("\n");
+  const run = join(f.base.runsRoot, f.base.runGroup);
+  const report = async () => {
+    const output: string[] = [];
+    await runEvalReport(run, (line) => output.push(line));
+    return output.join("\n");
+  };
+  return { report, run };
+}
+
+test("paired report leads with the required review missed by both arms despite passing function checks", async (t) => {
+  const f = await workflowReport(t, ["failed", "failed"]);
+  const report = await f.report();
+  const summary = report.split("## Workflow acceptance")[0]!;
+  assert.match(summary, /Required workflow failed in both arms: example-task \/ trial 1/);
+  assert.match(summary, /Function B\/T: passed\/passed/);
+  assert.match(
+    summary,
+    /Baseline \(Failed\).*execution.*Expected 1, observed 0.*Treatment \(Failed\).*execution.*Expected 1, observed 0/,
+  );
+  assert.match(summary, /Next: inspect workflow activation and execution/);
+  assert.doesNotMatch(summary, /No observed change: example-task/);
+  assert.match(summary, /Graded pass\/fail pairs: 0 improved, 0 regressed, 1 unchanged/);
+  for (const arm of ["baseline", "treatment"])
+    assert.match(report, new RegExp(`example-task / ${arm} 1 \\| Passed \\| Unknown \\| Failed`));
+
+  writeFileSync(join(f.run, "example-task", "baseline", "trial-1", "_verifier.txt"), "tampered");
+  const unverified = await f.report();
+  assert.match(unverified, /Evidence: unverified/);
+  assert.match(unverified, /Next: inspect the audit findings/);
+  assert.doesNotMatch(unverified, /Required workflow failed in both arms|## Workflow acceptance/);
+});
+
+test("the saved report preserves functional results when workflow evidence is missing", async (t) => {
+  const f = await workflowReport(t, ["unknown", "unknown"], {
+    reportedError: "Missing command transcript.",
+  });
+  const report = await f.report();
+  const summary = report.split("## Workflow acceptance")[0]!;
+  assert.match(summary, /Required workflow evidence missing in both arms: example-task \/ trial 1/);
+  assert.match(
+    summary,
+    /Baseline \(Unknown\).*execution.*Missing command transcript.*Treatment \(Unknown\).*execution.*Missing command transcript/,
+  );
+  assert.match(summary, /Next: collect missing workflow evidence/);
+  assert.match(summary, /Execution\/verifier errors B\/T: 1\/1/);
   assert.match(report, /## Workflow acceptance/);
   assert.match(report, /\| example-task \/ baseline 1 \| Passed \| Unknown \| Unknown \|/);
   assert.match(report, /execution.*Missing command transcript/);
   assert.match(report, /\[verifier\]\(example-task\/baseline\/trial-1\/_verifier\.txt\)/);
+});
+
+test("a separate verifier error keeps recovery ahead of workflow advice", async (t) => {
+  const f = await workflowReport(t, ["unknown", "unknown"], {
+    reportedError: "Functional command stopped by SIGTERM",
+  });
+  const report = await f.report();
+  assert.match(report, /Next: inspect the execution\/verifier errors/);
+  assert.match(report, /Execution\/verifier errors B\/T: 1\/1/);
+  assert.match(report, /execution.*Missing command transcript/);
+});
+
+test("the saved report uses the verifier reason when evidence error wording changes", async (t) => {
+  const f = await workflowReport(t, ["unknown", "unknown"], {
+    reportedError: "This delivery needs more evidence to finish grading.",
+    errorReason: "workflow-evidence-missing",
+  });
+  const report = await f.report();
+  assert.match(report, /Next: collect missing workflow evidence/);
+  assert.match(report, /\| example-task \/ treatment 1 \| Passed \| Unknown \| Unknown \|/);
+  assert.match(report, /Execution\/verifier errors B\/T: 1\/1/);
+});
+
+test("paired workflow keeps direction and an independent cost warning", async (t) => {
+  for (const [baseline, treatment, direction] of [
+    ["passed", "failed", "regressed"],
+    ["failed", "passed", "improved"],
+  ] as const)
+    await t.test(direction, async (t) => {
+      const f = await workflowReport(t, [baseline, treatment], { independentGrade: true });
+      const summary = (await f.report()).split("## Workflow acceptance")[0]!;
+      assert.match(summary, new RegExp(`execution: ${direction}`));
+      if (direction === "regressed") assert.match(summary, /Next: inspect the regressed tasks/);
+      assert.doesNotMatch(summary, /in both arms|No observed change: example-task/);
+    });
+  await t.test("both workflows passed", async (t) => {
+    const f = await workflowReport(t, ["passed", "passed"]);
+    const report = await f.report();
+    assert.match(report, /Next: review all-invocation spending/);
+    assert.match(report, /COST_LIMIT_EXCEEDED/);
+    assert.match(report, /No observed change: example-task/);
+    assert.doesNotMatch(report, /Required workflow failed|Required workflow evidence missing/);
+  });
 });
 
 test("grader load/runtime/reported errors block output and command tasks without an oracle or any executor call", async (t) => {
