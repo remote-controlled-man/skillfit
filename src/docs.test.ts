@@ -73,7 +73,8 @@ test("selectable Codex setup commands match across README languages", () => {
   }
 });
 
-const QUICKSTART_START = "git clone https://github.com/remote-controlled-man/skillfit.git\ncd skillfit\n";
+const QUICKSTART_START =
+  "git clone https://github.com/remote-controlled-man/skillfit.git\ncd skillfit\n";
 const QUICKSTART_STEPS = [
   "npm ci",
   "npm run build",
@@ -83,7 +84,9 @@ const QUICKSTART_STEPS = [
 const QUICKSTART_INSTALL = "node dist/cli.js install --agent codex --dry-run";
 
 function sourceQuickstart(content: string): string | undefined {
-  for (const [, commands] of content.replace(/\r\n/g, "\n").matchAll(/^```bash\n([\s\S]*?)^```[ \t]*$/gm)) {
+  for (const [, commands] of content
+    .replace(/\r\n/g, "\n")
+    .matchAll(/^```bash\n([\s\S]*?)^```[ \t]*$/gm)) {
     if (commands?.startsWith(QUICKSTART_START)) return commands.slice(0, -1);
   }
   return undefined;
@@ -92,7 +95,11 @@ function sourceQuickstart(content: string): string | undefined {
 function assertSourceQuickstart(english: string, chinese: string): void {
   const commands = sourceQuickstart(english);
   assert.ok(commands, "README.md must have a source quickstart block");
-  assert.equal(sourceQuickstart(chinese), commands, "README.zh-CN.md must use the same source quickstart commands");
+  assert.equal(
+    sourceQuickstart(chinese),
+    commands,
+    "README.zh-CN.md must use the same source quickstart commands",
+  );
   assert.doesNotMatch(commands, /\b(?:bash|cp)\s|~\/|some-skill|my-server\.probe\.json/);
   const lines = commands.split("\n");
   let previous = -1;
@@ -109,7 +116,8 @@ test("the first-run commands work in Bash and PowerShell and match across README
 });
 
 test("the source quickstart permits additional commands but keeps required steps in the same order and block", () => {
-  const block = (...steps: string[]) => `\`\`\`bash\n${QUICKSTART_START}${steps.join("\n")}\n${QUICKSTART_INSTALL}\n\`\`\``;
+  const block = (...steps: string[]) =>
+    `\`\`\`bash\n${QUICKSTART_START}${steps.join("\n")}\n${QUICKSTART_INSTALL}\n\`\`\``;
   const [install, build, help, bench] = QUICKSTART_STEPS;
   const current = block(install, build, help, bench);
   const withHelp = block(install, build, help, "node dist/cli.js eval --help", bench);
@@ -123,7 +131,10 @@ test("the source quickstart permits additional commands but keeps required steps
   ]) {
     assert.throws(() => assertSourceQuickstart(invalid, invalid), /source quickstart must include/);
   }
-  assert.throws(() => assertSourceQuickstart(current, withHelp), /must use the same source quickstart commands/);
+  assert.throws(
+    () => assertSourceQuickstart(current, withHelp),
+    /must use the same source quickstart commands/,
+  );
 });
 
 test("a read-only synthetic report is discoverable in every README language", () => {
