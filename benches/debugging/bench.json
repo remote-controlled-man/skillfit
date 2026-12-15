@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "debugging",
-  "description": "Six command-graded tasks: four diagnosis tasks whose prompts report symptoms and state the contract but withhold the defect list (ttl-cache, debug-redaction, async-queue, chunked-decoder), one deliberately spec-style implementation task that states its acceptance criteria outright (range-parser — see its ground truth for why), and one feature-implementation task (feat-slug) that serves as the bench's negative trigger control.",
+  "description": "Eight tasks: six command-graded and two output-graded. The command-graded tasks include four diagnosis tasks that withhold the defect list (ttl-cache, debug-redaction, async-queue, chunked-decoder), one implementation task with explicit acceptance criteria (range-parser), and one feature implementation (feat-slug). The two output-graded tasks ask for an explanation of cache expiry (explain-cache) and documentation of queue ordering (document-queue). Both are negative trigger controls, as is feat-slug.",
   "tasks": [
     {
       "id": "ttl-cache",
