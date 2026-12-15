@@ -182,6 +182,7 @@ npm run build
 node dist/cli.js --help
 node dist/cli.js bench check benches/code-review
 node dist/cli.js bench check benches/debugging
+node dist/cli.js eval --help
 node dist/cli.js doctor
 node dist/cli.js eval skills/skillfit --bench code-review --agent codex --dry-run
 node dist/cli.js install --agent codex --dry-run
