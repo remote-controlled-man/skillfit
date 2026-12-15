@@ -49,6 +49,101 @@ test("ApiExecutor throws on non-2xx responses", async () => {
   await assert.rejects(() => executor.run("hi", "/tmp"), /status 500/);
 });
 
+test("ApiExecutor uses the configured Responses API format for a text-only evaluation", async () => {
+  const data = {
+    model: "provider-model-v2",
+    status: "completed",
+    output: [
+      { type: "reasoning", content: [{ type: "output_text", text: "ignore" }] },
+      {
+        type: "message",
+        role: "assistant",
+        content: [
+          { type: "output_text", text: "Hello " },
+          { type: "output_text", text: "world" },
+        ],
+      },
+    ],
+    usage: { input_tokens: 12, output_tokens: 4, input_tokens_details: { cached_tokens: 8 } },
+  };
+  const executor = ApiExecutor.fromEnv(
+    {
+      SKILLFIT_API_KEY: "offline-key",
+      SKILLFIT_API_FORMAT: "responses",
+      SKILLFIT_API_BASE_URL: "https://example.test/v1/",
+      SKILLFIT_API_MODEL: "provider-model",
+    },
+    {
+      fetchImpl: async (url, init) => {
+        assert.equal(String(url), "https://example.test/v1/responses");
+        assert.equal(init?.method, "POST");
+        assert.equal(new Headers(init?.headers).get("authorization"), "Bearer offline-key");
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          model: "provider-model",
+          input: "Hello",
+          store: false,
+        });
+        return jsonResponse(data);
+      },
+    },
+  );
+  const result = await executor.run("Hello");
+  assert.equal(result.output, "Hello world");
+  assert.equal(result.rawOutput, JSON.stringify(data));
+  assert.deepEqual(result.tokens, { input: 12, output: 4, cachedInput: 8 });
+  assert.match(JSON.stringify(result.modelIdentity), /provider-model-v2/);
+});
+
+test("ApiExecutor preserves missing usage and rejects unknown formats before fetching", async () => {
+  let calls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    calls++;
+    return jsonResponse({
+      output: [
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: "" }] },
+      ],
+    });
+  };
+  assert.throws(
+    () => new ApiExecutor({ apiKey: "offline-key", format: "unknown", fetchImpl }),
+    /Unknown API format/,
+  );
+  assert.equal(calls, 0);
+  const result = await new ApiExecutor({
+    apiKey: "offline-key",
+    format: "responses",
+    fetchImpl,
+  }).run("Hi");
+  assert.equal(result.output, "");
+  assert.equal(result.tokens, undefined);
+  assert.equal(calls, 1);
+});
+
+test("ApiExecutor retains the raw Responses body when the response is incomplete or lacks text", async () => {
+  for (const [data, expected] of [
+    [{ status: "incomplete", usage: { input_tokens: 10 } }, /did not complete: incomplete/],
+    [
+      { status: "completed", output: [{ type: "reasoning" }] },
+      /did not contain assistant output_text/,
+    ],
+  ] as const) {
+    const executor = new ApiExecutor({
+      apiKey: "offline-key",
+      format: "responses",
+      fetchImpl: async () => jsonResponse(data),
+    });
+    await assert.rejects(
+      () => executor.run("Hi"),
+      (error: unknown) => {
+        assert.ok(error instanceof ExecutorFailure);
+        assert.match(error.message, expected);
+        assert.equal(error.result.rawOutput, JSON.stringify(data));
+        return true;
+      },
+    );
+  }
+});
+
 test("API cache counts reach cost partitions and budget stop lines without double counting", async () => {
   for (const cached of [0, 80, 100]) {
     const fetchImpl: typeof fetch = async () =>

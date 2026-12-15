@@ -432,7 +432,11 @@ continue to report unknown cache coverage.
 The Chat Completions API executor reads `usage.prompt_tokens_details.cached_tokens`
 into `TokenUsage.cachedInput`, as documented by the
 [official OpenAI API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
-It requires a nonnegative safe integer no greater than a valid input total.
+For a text-only evaluation using `SKILLFIT_API_FORMAT=responses`, the executor sends
+the prompt to `/responses` and reads the cache count from `usage.input_tokens_details.cached_tokens`.
+Set `SKILLFIT_API_BASE_URL` to the provider's API base URL. The default format is `chat-completions`.
+See the [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
+Both formats require a nonnegative safe integer no greater than a valid input total.
 An explicit zero is preserved; missing, malformed, fractional, negative or
 incompatible cache counts remain unknown. Input already includes cached tokens;
 uncached input is still computed by subtraction, with no double counting.
