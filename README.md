@@ -180,6 +180,7 @@ git switch --detach f707379630e678b94f32112684fa65f61579adab
 npm ci
 npm run build
 node dist/cli.js --help
+node dist/cli.js eval --help
 node dist/cli.js bench check benches/code-review
 node dist/cli.js bench check benches/debugging
 node dist/cli.js doctor
