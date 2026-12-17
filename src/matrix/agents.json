@@ -1,7 +1,7 @@
 {
   "$schema": "./agents.schema.json",
   "schemaVersion": 1,
-  "verifiedAt": "2026-10-22T02:31:00Z",
+  "verifiedAt": "2026-12-15T16:18:57Z",
   "agents": [
     {
       "id": "claude-code",
@@ -135,7 +135,7 @@
             "homeOverride": { "env": "CODEX_HOME", "relativePath": "config.toml" },
             "format": "toml",
             "keys": ["model", "model_reasoning_effort", "service_tier"],
-            "docs": "https://developers.openai.com/codex/config-reference"
+            "docs": "https://learn.chatgpt.com/docs/config-file/config-reference"
           }
         },
         "argv": ["codex", "exec", "--sandbox", "workspace-write", "-"],
@@ -145,7 +145,7 @@
           "argv": ["codex", "exec", "--json", "--sandbox", "workspace-write", "-"],
           "wireShape": "codex-items"
         },
-        "docs": "https://developers.openai.com/codex/cli/reference"
+        "docs": "https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-exec"
       },
       "docs": {
         "rules": "https://developers.openai.com/codex/guides/agents-md",
