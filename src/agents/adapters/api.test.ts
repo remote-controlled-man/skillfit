@@ -94,6 +94,81 @@ test("ApiExecutor uses the configured Responses API format for a text-only evalu
   assert.match(JSON.stringify(result.modelIdentity), /provider-model-v2/);
 });
 
+test("Responses grades only the final answer and retains the full evidence", async () => {
+  const data = {
+    status: "completed",
+    model: "provider-model-v2",
+    usage: { input_tokens: 12, output_tokens: 4 },
+    output: [
+      {
+        type: "message",
+        role: "assistant",
+        phase: "commentary",
+        content: [{ type: "output_text", text: "Checking..." }],
+      },
+      {
+        type: "message",
+        role: "assistant",
+        phase: "final_answer",
+        content: [
+          { type: "output_text", text: "skillfit-" },
+          { type: "output_text", text: "ok" },
+        ],
+      },
+    ],
+  };
+  const executor = new ApiExecutor({
+    apiKey: "offline-key",
+    format: "responses",
+    fetchImpl: async () => jsonResponse(data),
+  });
+  const result = await executor.run("Hi");
+  assert.equal(result.output, "skillfit-ok");
+  assert.equal(result.rawOutput, JSON.stringify(data));
+  assert.deepEqual(result.tokens, { input: 12, output: 4 });
+  assert.match(JSON.stringify(result.modelIdentity), /provider-model-v2/);
+});
+
+test("Responses rejects commentary alone or followed by a refusal", async () => {
+  const commentary = {
+    type: "message",
+    role: "assistant",
+    phase: "commentary",
+    content: [{ type: "output_text", text: "skillfit-ok" }],
+  };
+  const refusal = {
+    type: "message",
+    role: "assistant",
+    phase: "final_answer",
+    content: [{ type: "refusal", refusal: "Cannot answer" }],
+  };
+  for (const output of [[commentary], [commentary, refusal]]) {
+    const data = {
+      status: "completed",
+      output,
+      model: "provider-model-v2",
+      usage: { input_tokens: 12, output_tokens: 4 },
+    };
+    const executor = new ApiExecutor({
+      apiKey: "offline-key",
+      format: "responses",
+      fetchImpl: async () => jsonResponse(data),
+    });
+    await assert.rejects(
+      () => executor.run("Hi"),
+      (error: unknown) => {
+        assert.ok(error instanceof ExecutorFailure);
+        assert.match(error.message, /did not contain assistant output_text/);
+        assert.equal(error.result.output, "");
+        assert.equal(error.result.rawOutput, JSON.stringify(data));
+        assert.deepEqual(error.result.tokens, { input: 12, output: 4 });
+        assert.match(JSON.stringify(error.result.modelIdentity), /provider-model-v2/);
+        return true;
+      },
+    );
+  }
+});
+
 test("ApiExecutor preserves missing usage and rejects unknown formats before fetching", async () => {
   let calls = 0;
   const fetchImpl: typeof fetch = async () => {

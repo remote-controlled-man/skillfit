@@ -435,6 +435,8 @@ into `TokenUsage.cachedInput`, as documented by the
 For a text-only evaluation using `SKILLFIT_API_FORMAT=responses`, the executor sends
 the prompt to `/responses` and reads the cache count from `usage.input_tokens_details.cached_tokens`.
 Set `SKILLFIT_API_BASE_URL` to the provider's API base URL. The default format is `chat-completions`.
+The executor excludes intermediate commentary from grading. The optional API judge
+(`SKILLFIT_JUDGE=1`) still requires `/chat/completions` even when the executor uses `/responses`.
 See the [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
 Both formats require a nonnegative safe integer no greater than a valid input total.
 An explicit zero is preserved; missing, malformed, fractional, negative or

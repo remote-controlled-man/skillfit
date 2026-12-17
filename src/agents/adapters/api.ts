@@ -19,6 +19,7 @@ interface ApiResponse {
   output?: Array<{
     type?: unknown;
     role?: unknown;
+    phase?: unknown;
     content?: Array<{ type?: unknown; text?: unknown }>;
   }>;
   status?: unknown;
@@ -83,6 +84,7 @@ function responseText(data: ApiResponse | undefined, format: ApiFormat): string 
   for (const item of data.output) {
     if (item?.type !== "message" || item.role !== "assistant" || !Array.isArray(item.content))
       continue;
+    if (item.phase === "commentary") continue;
     for (const part of item.content) {
       if (part?.type === "output_text" && typeof part.text === "string") text.push(part.text);
     }
