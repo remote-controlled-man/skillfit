@@ -73,20 +73,68 @@ test("selectable Codex setup commands match across README languages", () => {
   }
 });
 
-test("the first-run commands work in Bash and PowerShell and match across README languages", () => {
-  const normalized = (file: string) => read(file).replace(/\r\n/g, "\n");
-  const english = normalized("README.md");
-  const commandBlock =
-    /```bash\ngit clone https:\/\/github\.com\/remote-controlled-man\/skillfit\.git\ncd skillfit[\s\S]*?node dist\/cli\.js install --agent codex --dry-run\n```/.exec(
-      english,
-    )?.[0];
-  assert.ok(commandBlock);
-  const commands = commandBlock.split("\n").slice(1, -1).join("\n");
-  assert.doesNotMatch(commands, /\b(?:bash|cp)\s|~\/|some-skill|my-server\.probe\.json/);
-  for (const readme of READMES) {
-    const content = normalized(readme);
-    assert.ok(content.includes(commandBlock), `${readme} must use the same first-run commands`);
+const QUICKSTART_START =
+  "git clone https://github.com/remote-controlled-man/skillfit.git\ncd skillfit\n";
+const QUICKSTART_STEPS = [
+  "npm ci",
+  "npm run build",
+  "node dist/cli.js --help",
+  "node dist/cli.js bench check benches/code-review",
+] as const;
+const QUICKSTART_INSTALL = "node dist/cli.js install --agent codex --dry-run";
+
+function sourceQuickstart(content: string): string | undefined {
+  for (const [, commands] of content
+    .replace(/\r\n/g, "\n")
+    .matchAll(/^```bash\n([\s\S]*?)^```[ \t]*$/gm)) {
+    if (commands?.startsWith(QUICKSTART_START)) return commands.slice(0, -1);
   }
+  return undefined;
+}
+
+function assertSourceQuickstart(english: string, chinese: string): void {
+  const commands = sourceQuickstart(english);
+  assert.ok(commands, "README.md must have a source quickstart block");
+  assert.equal(
+    sourceQuickstart(chinese),
+    commands,
+    "README.zh-CN.md must use the same source quickstart commands",
+  );
+  assert.doesNotMatch(commands, /\b(?:bash|cp)\s|~\/|some-skill|my-server\.probe\.json/);
+  const lines = commands.split("\n");
+  let previous = -1;
+  for (const step of QUICKSTART_STEPS) {
+    const next = lines.indexOf(step, previous + 1);
+    assert.notEqual(next, -1, `source quickstart must include ${step} after the preceding steps`);
+    previous = next;
+  }
+  assert.equal(lines.at(-1), QUICKSTART_INSTALL);
+}
+
+test("the first-run commands work in Bash and PowerShell and match across README languages", () => {
+  assertSourceQuickstart(read("README.md"), read("README.zh-CN.md"));
+});
+
+test("the source quickstart permits additional commands but keeps required steps in the same order and block", () => {
+  const block = (...steps: string[]) =>
+    `\`\`\`bash\n${QUICKSTART_START}${steps.join("\n")}\n${QUICKSTART_INSTALL}\n\`\`\``;
+  const [install, build, help, bench] = QUICKSTART_STEPS;
+  const current = block(install, build, help, bench);
+  const withHelp = block(install, build, help, "node dist/cli.js eval --help", bench);
+  assertSourceQuickstart(current, current);
+  assertSourceQuickstart(withHelp, withHelp.replace(/\n/g, "\r\n"));
+
+  for (const invalid of [
+    block(install, help, bench),
+    block(install, help, build, bench),
+    `${block(install, build, help)}\n\n\`\`\`bash\n${bench}\n\`\`\``,
+  ]) {
+    assert.throws(() => assertSourceQuickstart(invalid, invalid), /source quickstart must include/);
+  }
+  assert.throws(
+    () => assertSourceQuickstart(current, withHelp),
+    /must use the same source quickstart commands/,
+  );
 });
 
 test("a read-only synthetic report is discoverable in every README language", () => {
@@ -149,11 +197,6 @@ test("rules and MCP evaluation tour stays present across README languages", () =
       `${readme} must link the config experiment guide`,
     );
     assert.match(content, /\| `mcp check <spec>` \|/, `${readme} must list the MCP command`);
-    assert.match(
-      content,
-      /npm ci\nnpm run build\nnode dist\/cli\.js --help\nnode dist\/cli\.js bench check benches\/code-review/,
-      `${readme} must provide an offline first run`,
-    );
   }
 });
 
