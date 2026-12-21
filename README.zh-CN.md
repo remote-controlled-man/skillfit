@@ -16,7 +16,7 @@ skillfit 用新旧两版跑同一批任务，报告任务结果、Token 消耗�
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-[文档目录](docs/README.md) · [快速开始](#改了个-skill这版该不该合) · [边界](#边界) · [Bench 指南](benches/README.md) · [评测报告](docs/reference/evaluation-reports.md) · [贡献](#贡献)
+[文档目录](docs/README.md) · [快速开始](#改了个-skill这版该不该合) · [离线演示](#试跑离线演示) · [边界](#边界) · [Bench 指南](benches/README.md) · [评测报告](docs/reference/evaluation-reports.md) · [贡献](#贡献)
 
 </div>
 
@@ -37,6 +37,20 @@ skillfit 用新旧两版跑同一批任务，报告任务结果、Token 消耗�
 | 耗时（秒） | 142.309 | 191.288 | +34.4% |
 
 质量的统计判定是 `inconclusive`。这一对结果显示了这次任务的开销差异。要判断质量是否普遍改善，还需要独立验证。[如何读报告](docs/reference/evaluation-reports.md#human-comparison-summary)
+
+### 试跑离线演示
+
+通过率提高了，为什么还建议保留旧版？用 5 组模拟答案试一次。无需准备 Skill、安装 agent CLI 或登录，**模型调用为零**。
+
+**仅当前源码支持。** 安装本地构建的版本后运行下面的命令。使用 npm 0.17.0 时，请看[三步示例](#不调用模型试跑评测报告)。
+
+```bash
+skillfit demo
+```
+
+如果用的是这份源码，构建后运行 `node dist/cli.js demo`。每次运行都会显示摘要，并新建目录，把带证据链接的[完整报告](docs/reference/evaluation-reports.md#human-comparison-summary)保存到 `runs/demo-…/report.md`。
+
+**抓住预设的回归，自检就算通过。** 模拟新版从 2/5 提升到 4/5，但在 `summarize-s1` 里把代码评审意见写进了面向用户的更新说明，导致原本通过的任务失败。因此示例建议保留旧版。判断自己的 Skill 还要做真实对比。
 
 ### 比较你自己的改动
 
@@ -64,7 +78,7 @@ npx skillfit@0.17.0 report eval ./comparison/runs/revision-001
 
 ## 不调用模型，试跑评测报告
 
-不需要 agent CLI、不需要登录、不调用模型。以下命令读取包内自带的 bench，几秒即可跑完：
+使用 npm 0.17.0 时，可以分三步运行同一个示例。无需安装 agent CLI 或登录，模型调用为零。再次运行时，把最后两条命令中的 `controls-001` 一起换成新名字。
 
 ```bash
 npx skillfit@0.17.0 bench check code-review
@@ -297,10 +311,11 @@ node ./exports/my-run/reproduce.mjs
 
 当前源码把任务输入放在 benches，把生成的观测放在显式运行目录。报告、导出和回放使用这些运行记录；旧研究文件留在固定 Git 提交中，不再作为发布前提。
 
-## 九个命令
+## 命令一览
 
 | 命令 | 干什么 | 写文件？ |
 |---|---|---|
+| `demo` | 离线试跑模拟对比（当前源码） | 在 `./runs` 下新建目录，保存报告和证据 |
 | `doctor` | 检查 agent 配置、无效 Skill、冲突和受支持的 MCP 声明 | 只读；`--strict` 只改变退出状态 |
 | `report` | 汇总观察到的 Skill 使用情况，或读取已保存评测结果 | 只有 `report eval --export --yes` 写入全新回放目录 |
 | `eval <target>` | 比较 Skill、规则或 MCP 覆盖层；trigger 模式观察 Skill 触发 | 保存运行记录；真实评测调用 agent/模型 |

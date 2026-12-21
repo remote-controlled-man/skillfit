@@ -137,6 +137,17 @@ test("the source quickstart permits additional commands but keeps required steps
   );
 });
 
+test("both READMEs offer the offline demo before requiring a revision or a fix commit", () => {
+  for (const readme of READMES) {
+    const content = read(readme).replace(/\r\n/g, "\n");
+    const demo = content.indexOf("```bash\nskillfit demo\n```");
+    assert.ok(demo > 0 && demo < content.indexOf("--baseline-skill"), readme);
+    const intro = content.slice(demo, content.indexOf("--baseline-skill"));
+    assert.match(intro, /summarize-s1/);
+    assert.match(intro, /report\.md/);
+  }
+});
+
 test("a read-only synthetic report is discoverable in every README language", () => {
   const normalized = (file: string) => read(file).replace(/\r\n/g, "\n");
   const commandBlock =
