@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { runBenchSelfTest } from "../composition.js";
 import { packagePath } from "../shared/package-root.js";
+import { CLI_COMMAND } from "./definition.js";
 import { passRate, renderPairedReport } from "./eval-report.js";
 import { readEvaluationReport } from "./evaluation-report.js";
 
@@ -60,6 +61,7 @@ export async function runDemo(): Promise<string> {
     `Quality evidence is ${statisticalVerdict}. These answers are simulated.`,
     "",
     `Full report  ${relative(process.cwd(), path)}`,
-    "Next         skillfit eval --help",
+    `Next         ${CLI_COMMAND} compare ./skill-old ./skill-new`,
+    "             Substitute your two Skill directories to preview one task offline.",
   ].join("\n");
 }

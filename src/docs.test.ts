@@ -143,6 +143,8 @@ test("both READMEs offer the offline demo before requiring a revision or a fix c
     const demo = content.indexOf("```bash\nskillfit demo\n```");
     assert.ok(demo > 0 && demo < content.indexOf("--baseline-skill"), readme);
     const intro = content.slice(demo, content.indexOf("--baseline-skill"));
+    assert.match(intro, /skillfit compare \.\/skill-old \.\/skill-new/);
+    assert.match(intro, /--task review-r1/);
     assert.match(intro, /summarize-s1/);
     assert.match(intro, /report\.md/);
   }

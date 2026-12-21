@@ -58,6 +58,28 @@ skillfit demo
 
 **抓住预设的回归，自检就算通过。** 模拟新版从 2/5 提升到 4/5，但在 `summarize-s1` 里把代码评审意见写进了面向用户的更新说明，导致原本通过的任务失败。因此示例建议保留旧版。判断自己的 Skill 还要做真实对比。
 
+### 用自己的 Skill 预览一道题
+
+**当前源码已支持，npm 尚未发布。** 已发布的 0.18.0 和下文固定到旧提交的源码示例都没有 `compare`。在当前源码目录依次运行 `npm ci` 和 `npm run build`，再把下方的 `skillfit` 换成 `node dist/cli.js`。如果安装了本地构建包，直接按 `demo` 末尾的提示操作。
+
+把路径换成两个完整的 Skill 目录，**旧版在前**。两份 `SKILL.md` 的 `name` 要相同，两个版本的内容要有差异。预览无需准备修复提交，也不需要登录。
+
+```bash
+skillfit compare ./skill-old ./skill-new
+```
+
+按编号或 ID 选题。比如评审类 Skill 可选 `review-r1`，回答需要给出文件依据，找齐 3 处预设缺陷，并避开验收脚本检查的误报项。在非交互环境或想跳过菜单时，直接指定题目 ID。
+
+```bash
+skillfit compare ./skill-old ./skill-new --task review-r1 --dry-run
+```
+
+`compare` **只做预览**，不执行验收脚本、不调用模型，也不创建运行目录。核对两个版本的指纹、题目和通过条件。计划让两版用相同的提示词和文件，**每版调用 agent 一次，总计两次封顶**，关闭模型裁判。一次调用是一个 agent 会话，调用上限不限制令牌数或费用。一对结果可以暴露回归，还不足以建议升级。
+
+如果看到 `BLOCKED`，按提示解决问题后重新预览。默认使用 Codex，也可用 `--agent claude-code` 或 `--agent kimi-code` 选择已安装的其他 CLI。离线无法确认登录状态。环境检查通过后，按输出的 `eval` 命令查看完整预检。
+
+如果代码评审和调试都不合适，用 `--bench ./my-bench` 选择[自己的题库](#自带-bench)，也可以从下面的真实修复开始。
+
 ### 比较你自己的改动
 
 准备 Node.js 22+、Codex CLI 和两个完整的 Skill 目录。两个版本的内容要有差异，`SKILL.md` 声明的 `name` 须相同。把 `fix_sha` 设为 `./project` 中包含回归测试的真实修复提交，把原始任务请求存入 `./issue.md`。
@@ -322,6 +344,7 @@ node ./exports/my-run/reproduce.mjs
 | 命令 | 干什么 | 写文件？ |
 |---|---|---|
 | `demo` | 离线试跑模拟对比 | 在 `./runs` 下新建目录，保存报告和证据 |
+| `compare` | 用两个 Skill 版本预览一道题 | 本地构建可用，只读，零模型调用 |
 | `doctor` | 检查 agent 配置、无效 Skill、冲突和受支持的 MCP 声明 | 只读；`--strict` 只改变退出状态 |
 | `report` | 汇总观察到的 Skill 使用情况，或读取已保存评测结果 | 只有 `report eval --export --yes` 写入全新回放目录 |
 | `eval <target>` | 比较 Skill、规则或 MCP 覆盖层；trigger 模式观察 Skill 触发 | 保存运行记录；真实评测调用 agent/模型 |

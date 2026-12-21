@@ -1,11 +1,14 @@
+import { resolve } from "node:path";
 import { VERSION } from "../shared/version.js";
 import { DEFAULT_EVAL_TRIALS } from "./eval.js";
 
 // Help and parseArgs declarations share this CLI-owned source.
+export const CLI_COMMAND =
+  process.argv[1] === resolve("dist/cli.js") ? "node dist/cli.js" : "skillfit";
 const TITLE = `skillfit ${VERSION} — evidence-driven configuration for AI coding agents`;
 const option = (text: string) => text;
 const agent = option(
-  "  --agent <id>        Target/source agent: claude-code | codex | kimi-code (default: detected; bundle: codex)",
+  "  --agent <id>        Target/source agent: claude-code | codex | kimi-code (default: detected; bundle and compare: codex)",
 );
 const judgeAgent = option(
   "  --judge-agent <id>  Drive a paired eval's blind judge (prefer a different family than --agent)",
@@ -26,7 +29,7 @@ const planSha = option(
   "  --plan-sha <hash>   Confirm an eval/calibration/self-test dry-run plan (also needs --run-group)",
 );
 const json = option(
-  "  --json             Machine output for doctor, bench check/self-test/list/show/edit/remove, report, eval and calibration",
+  "  --json             Machine output for doctor, bench check/self-test/list/show/edit/remove, report, compare, eval and calibration",
 );
 const spendingBudget = option(
   "  --spending-budget <file>  Eval/calibration/drafting: input, cachedInput, uncachedInput, output, durationSeconds stop lines",
@@ -64,9 +67,11 @@ const competeInstalled = option(
 const input = option(
   "  --input <mode>      Paired eval or baseline calibration: snapshot (default) | workspace (CLI only)",
 );
-const bench = option("  --bench <path>      Bench directory for eval (default: bundled benches)");
+const bench = option(
+  "  --bench <path>      Bench directory for compare or eval (default: bundled benches)",
+);
 const task = option(
-  "  --task <id>        With eval/calibration, select cases (repeatable, manifest order); requests use taskIds",
+  "  --task <id>        Select one case for compare or repeat for eval/calibration (manifest order); requests use taskIds",
 );
 const trials = option(
   `  --trials <n>        Repetitions per condition for eval (integer 1–20; default: ${DEFAULT_EVAL_TRIALS})`,
@@ -124,6 +129,8 @@ const versionFlag = option("  --version, -v       Show version");
 const common = [help, versionFlag].join("\n");
 const demo =
   "  skillfit demo                             Try a comparison with simulated answers (0 model calls)";
+const compare =
+  "  skillfit compare <old-skill> <new-skill>  Preview one task with two versions of a Skill (0 model calls)";
 
 function page(usage: string, options: string, extra = ""): string {
   const body = [options, common].filter((part) => part !== "").join("\n");
@@ -134,6 +141,7 @@ export const USAGE = `${TITLE}
 
 Usage:
 ${demo}
+${compare}
   skillfit doctor [--agent <id>] [--json] [--strict]  Inspect current agent configuration health
   skillfit report [--agent <id>] [--json]   Skill usage receipts from local session history (read-only)
   skillfit eval <target-path> [options]     A/B-test a Skill, rules, or MCP setup against a bench
@@ -157,6 +165,17 @@ const COMMAND_HELP: Record<string, string> = {
     demo,
     "",
     "\n\nRun the bundled code-review checks offline. Each run saves report.md and its evidence in a fresh directory under ./runs. No agent or login needed.",
+  ),
+  compare: page(
+    compare,
+    [bench, task, agent, dryRun, json].join("\n"),
+    `
+
+Use complete directories with the same SKILL.md name and different contents.
+Choose one task in a terminal or pass --task (required with --json).
+Use --bench code-review or debugging for bundled tasks, or --bench ./my-bench.
+Always a dry-run. Plans one agent call per version, capped at two, with no judge.
+Example: skillfit compare ./skill-old ./skill-new --task review-r1`,
   ),
   doctor: page(
     "  skillfit doctor [--agent <id>] [--json] [--strict]  Inspect current agent configuration health",
