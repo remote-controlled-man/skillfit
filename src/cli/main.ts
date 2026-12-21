@@ -18,6 +18,7 @@ import { inspectBench, manageBench } from "./bench-manage.js";
 import { exportEvaluation } from "../composition.js";
 import { runBundleExport } from "../composition.js";
 import { runDoctor } from "./doctor.js";
+import { runDemo } from "./demo.js";
 import { type EvalOptions } from "./eval.js";
 import { runEvalCli } from "./eval-cli.js";
 import { readComponentJson } from "../shared/read-json.js";
@@ -87,6 +88,15 @@ async function main(): Promise<void> {
   }
   if (values.help || !command) {
     console.log(USAGE);
+    return;
+  }
+  if (command === "demo") {
+    if (
+      positionals.length !== 1 ||
+      Object.values(values).some((v) => v !== false && v !== undefined)
+    )
+      throw new Error("Usage: skillfit demo");
+    console.log(await runDemo());
     return;
   }
   if (command === "bench" && ["import-ocr", "replay-ocr"].includes(positionals[1] ?? "")) {

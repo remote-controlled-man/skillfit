@@ -16,7 +16,7 @@ skillfit runs the old and new versions on the same tasks and reports what change
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-[Documentation](docs/README.md) · [Quick start](#should-you-merge-this-skill-revision) · [Limits](#limits) · [Bench guide](benches/README.md) · [Reports](docs/reference/evaluation-reports.md) · [Contributing](#contributing)
+[Documentation](docs/README.md) · [Quick start](#should-you-merge-this-skill-revision) · [Offline demo](#try-the-offline-demo) · [Limits](#limits) · [Bench guide](benches/README.md) · [Reports](docs/reference/evaluation-reports.md) · [Contributing](#contributing)
 
 </div>
 
@@ -37,6 +37,20 @@ In a Codex comparison on November 17, 2026, both versions passed the same develo
 | Elapsed seconds | 142.309 | 191.288 | +34.4% |
 
 The statistical quality verdict was `inconclusive`. One pair shows the cost difference on this task. A conclusion about quality across tasks requires independent validation. [How to read the report](docs/reference/evaluation-reports.md#human-comparison-summary)
+
+### Try the offline demo
+
+Would you merge a change that passed more tasks but broke one that used to work? The demo grades five pairs of simulated answers. It needs no Skill, agent CLI or login and makes **zero model calls**.
+
+**Current source only.** With this build installed, run the command below. For npm 0.17.0, use the [three-command example](#try-the-reporting-workflow-without-model-calls).
+
+```bash
+skillfit demo
+```
+
+From a checkout of this revision, use `node dist/cli.js demo` after building. Each run prints a summary and saves a full [report](docs/reference/evaluation-reports.md#human-comparison-summary) with evidence links at `runs/demo-…/report.md` in a new directory.
+
+**The self-test passes when it catches the regression.** The candidate improves from 2/5 to 4/5 but fails `summarize-s1` by adding a code review to a user-facing changelog. Keep the baseline in this example. Testing your own Skill requires a real comparison.
 
 ### Compare your own revision
 
@@ -64,7 +78,7 @@ This first pair can surface a regression or a cost increase. Eligibility to adop
 
 ## Try the reporting workflow without model calls
 
-No agent CLI, no login, no model calls. These read the benches shipped inside the package and take a few seconds:
+On npm 0.17.0, run the same example in three steps. No agent CLI, login or model calls are required. To repeat it, change `controls-001` in both of the last two commands.
 
 ```bash
 npx skillfit@0.17.0 bench check code-review
@@ -303,10 +317,11 @@ node ./exports/my-run/reproduce.mjs
 
 Current source keeps task inputs in benches and generated observations in explicit run directories. Report/export/replay uses those saved runs; old study files remain at fixed Git commits and are no longer a release prerequisite.
 
-## The nine commands
+## Commands
 
 | Command | What it does | Writes? |
 |---|---|---|
+| `demo` | Try a simulated comparison offline (current source) | Saves a fresh report and evidence under `./runs` |
 | `doctor` | Inspect agent configuration, invalid Skills, conflicts and supported MCP declarations | Read-only; `--strict` changes only the exit status |
 | `report` | Summarize observed Skill usage or render saved evaluation results | Only `report eval --export --yes` writes a fresh replay directory |
 | `eval <target>` | Compare a Skill, rules or MCP overlay; trigger mode observes Skill activation | Saves runs; real evaluations call an agent/model |

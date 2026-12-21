@@ -31,7 +31,7 @@ export { parseEvalReport } from "../evaluation/records/manifest.js";
 
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 
-function passRate(value: Counts): string {
+export function passRate(value: Pick<Counts, "passes" | "trials">): string {
   return `${value.passes}/${value.trials} (${value.trials === 0 ? "n/a" : `${Math.round((100 * value.passes) / value.trials)}%`})`;
 }
 
@@ -241,7 +241,7 @@ function observedTaskChanges(result: PairedAssessment, workflow: WorkflowObserva
   });
 }
 
-function comparisonEvidence(result: PairedAssessment): string[] {
+function comparisonEvidence(result: PairedAssessment, evidencePrefix: string): string[] {
   if (!result.evidence.verified)
     return [
       "Per-trial evidence is unavailable: native evidence is unverified. No trial paths are inferred from aggregate counts.",
@@ -260,7 +260,9 @@ function comparisonEvidence(result: PairedAssessment): string[] {
   const lines = [
     "## Run evidence",
     "",
-    "Evidence references are relative to [run], the native run directory (inside a portable package: run/).",
+    evidencePrefix
+      ? `Evidence links open the saved run under \`${evidencePrefix}\`.`
+      : "Evidence references are relative to [run], the native run directory (inside a portable package: run/).",
     "",
   ];
   for (const pair of [...pairs].sort((a, b) => priority(a) - priority(b))) {
@@ -286,7 +288,7 @@ function comparisonEvidence(result: PairedAssessment): string[] {
       ].flatMap(([label, file]) => {
         const relativePath = `${prefix}/${file}`;
         return existsSync(join(result.evidence.runDir, relativePath))
-          ? [`[${label}](${relativePath})`]
+          ? [`[${label}](${evidencePrefix}${relativePath})`]
           : [];
       });
       lines.push(`  - ${arm}: ${references.join(" · ")}`);
@@ -496,7 +498,7 @@ function suggestedNextSteps(
     : ["review the adoption conditions below before deciding whether to use this change."];
 }
 
-function comparisonSummary(result: PairedEvaluation): string[] {
+function comparisonSummary(result: PairedEvaluation, evidencePrefix: string): string[] {
   const workflow = "quality" in result ? pairedWorkflowObservations(result) : [];
   const tasks = "quality" in result ? observedTaskChanges(result, workflow) : [];
   const regressions = tasks.filter((item) => item.regressed);
@@ -610,7 +612,7 @@ function comparisonSummary(result: PairedEvaluation): string[] {
       ...workflowEvidence(result),
       ...skillReadEvidence(result),
       ...comparisonCosts(result),
-      ...comparisonEvidence(result),
+      ...comparisonEvidence(result, evidencePrefix),
     );
   }
   lines.push(
@@ -813,6 +815,10 @@ export async function runEvalReport(
     log(renderSingleArmReport(result));
     return;
   }
+  log(renderPairedReport(result));
+}
+
+export function renderPairedReport(result: PairedEvaluation, evidencePrefix = ""): string {
   const root = result.evidence.runDir;
   const safe = (message: string) => escapeMarkdown(message.replaceAll(root, "[run]"));
   const lines: string[] = [];
@@ -826,14 +832,14 @@ export async function runEvalReport(
           ...parseEvalReport(JSON.parse(readFileSync(path, "utf8"))),
           modelIdentities: result.modelIdentities,
         },
-        comparisonSummary(result),
+        comparisonSummary(result, evidencePrefix),
       ),
     );
   } else {
     lines.push(
       `# skillfit evaluation: ${result.status} run`,
       "",
-      ...comparisonSummary(result),
+      ...comparisonSummary(result, evidencePrefix),
       `- State: ${result.status}`,
       "- No completed paired comparison is available. Retained spending is not a quality verdict.",
     );
@@ -902,5 +908,5 @@ export async function runEvalReport(
         "- Sealed input cost: invalid or unavailable metadata; no copy-cost total inferred.",
       );
   }
-  log(lines.join("\n") + "\n");
+  return lines.join("\n") + "\n";
 }

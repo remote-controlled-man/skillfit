@@ -424,6 +424,7 @@ test("top-level help indexes every command and eval help lists only its options"
   const index = spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" });
   assert.equal(index.status, 0);
   for (const name of [
+    "demo",
     "doctor",
     "report",
     "eval",

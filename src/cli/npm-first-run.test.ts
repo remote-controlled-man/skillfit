@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 
@@ -37,6 +37,62 @@ function setup(t: TestContext) {
   };
   return { cwd, skill, invoke };
 }
+
+test("demo help explains local output and unsupported options cannot start a run", (t) => {
+  const { cwd, invoke } = setup(t);
+  const help = invoke(["demo", "--help"]).stdout;
+  assert.match(help, /0 model calls/);
+  assert.match(help, /report\.md/);
+  assert.doesNotMatch(help, /skillfit doctor/);
+  for (const args of [["--agent", "codex"], ["--bench", "custom"], ["other"]]) {
+    assert.match(invoke(["demo", ...args], 1).stderr, /Usage: skillfit demo/);
+  }
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+test("demo explains the bundled regression offline even with a local code-review directory", (t) => {
+  const { cwd, invoke } = setup(t);
+  mkdirSync(join(cwd, "code-review"));
+  const { stdout, stderr } = invoke(["demo"]);
+  assert.equal(stderr, "");
+  assert.match(stdout, /synthetic/i);
+  assert.match(stdout, /0 model calls/);
+  assert.match(stdout, /2\/5 \(40%\).*4\/5 \(80%\)/);
+  assert.match(stdout, /3 improved.*1 regressed.*1 unchanged/);
+  assert.match(stdout, /keep the baseline/i);
+  assert.match(stdout, /summarize-s1.*not-a-review/);
+  assert.match(stdout, /code review.*changelog/i);
+  assert.match(stdout, /5 tasks/);
+  assert.match(stdout, /skillfit eval --help/);
+  assert.match(stdout, /inconclusive/);
+  assert.doesNotMatch(stdout, /\[UNKNOWN\]|Experiment plan|# skillfit evaluation/);
+});
+
+test("repeating demo keeps the first report and its verified evidence readable", (t) => {
+  const { cwd, invoke } = setup(t);
+  const demo = () => {
+    const { stdout } = invoke(["demo"]);
+    const path = /^Full report\s+(.+report\.md)$/m.exec(stdout)?.[1];
+    assert.ok(path, stdout);
+    return resolve(cwd, path);
+  };
+  const first = demo();
+  const original = readFileSync(first, "utf8");
+  assert.match(original, /Synthetic harness run/);
+  assert.match(original, /Acceptance: reject/);
+  assert.match(original, /## Statistical readout/);
+  const links = [...original.matchAll(/\[(?:receipt|output|verifier)\]\(([^)]+)\)/g)];
+  assert.equal(links.length, 30);
+  for (const [, link] of links) assert.ok(existsSync(join(dirname(first), link!)), link);
+  const second = demo();
+  assert.notEqual(dirname(first), dirname(second));
+  assert.match(readFileSync(second, "utf8"), /summarize-s1.*not-a-review/);
+  assert.equal(readFileSync(first, "utf8"), original);
+  const run = join(dirname(first), "existing-mock-arms");
+  const report = JSON.parse(invoke(["report", "eval", run, "--json"]).stdout);
+  assert.equal(report.evidence.verified, true);
+  assert.equal(report.acceptance.eligibleForUpgrade, false);
+});
 
 test("installed-CLI onboarding works from an empty project without a source checkout or agent", (t) => {
   const f = setup(t);

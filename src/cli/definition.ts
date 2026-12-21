@@ -122,6 +122,8 @@ const yes = option("  --yes               Non-interactive mode (CI-friendly)");
 const help = option("  --help, -h          Show help");
 const versionFlag = option("  --version, -v       Show version");
 const common = [help, versionFlag].join("\n");
+const demo =
+  "  skillfit demo                             Try a comparison with simulated answers (0 model calls)";
 
 function page(usage: string, options: string, extra = ""): string {
   const body = [options, common].filter((part) => part !== "").join("\n");
@@ -131,6 +133,7 @@ function page(usage: string, options: string, extra = ""): string {
 export const USAGE = `${TITLE}
 
 Usage:
+${demo}
   skillfit doctor [--agent <id>] [--json] [--strict]  Inspect current agent configuration health
   skillfit report [--agent <id>] [--json]   Skill usage receipts from local session history (read-only)
   skillfit eval <target-path> [options]     A/B-test a Skill, rules, or MCP setup against a bench
@@ -150,6 +153,11 @@ Docs: https://github.com/remote-controlled-man/skillfit
 `;
 
 const COMMAND_HELP: Record<string, string> = {
+  demo: page(
+    demo,
+    "",
+    "\n\nRun the bundled code-review checks offline. Each run saves report.md and its evidence in a fresh directory under ./runs. No agent or login needed.",
+  ),
   doctor: page(
     "  skillfit doctor [--agent <id>] [--json] [--strict]  Inspect current agent configuration health",
     [agent, json, strict].join("\n"),
