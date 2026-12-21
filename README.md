@@ -42,7 +42,13 @@ The statistical quality verdict was `inconclusive`. One pair shows the cost diff
 
 Would you merge a change that passed more tasks but broke one that used to work? The demo grades five pairs of simulated answers. It needs no Skill, agent CLI or login and makes **zero model calls**.
 
-**Current source only.** With this build installed, run the command below. For npm 0.17.0, use the [three-command example](#try-the-reporting-workflow-without-model-calls).
+With Node.js 22+, run this in a directory where you can save the results.
+
+```bash
+npx skillfit@0.18.0 demo
+```
+
+If you already have skillfit 0.18.0 installed, use the shorter command.
 
 ```bash
 skillfit demo
@@ -57,13 +63,13 @@ From a checkout of this revision, use `node dist/cli.js demo` after building. Ea
 With Node.js 22+ and the Codex CLI, have both complete Skill directories ready. The versions must differ and declare the same `name` in `SKILL.md`. Set `fix_sha` to a real fix commit in `./project` that includes the regression tests. Save the original task request in `./issue.md`.
 
 ```bash
-npx skillfit@0.17.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
+npx skillfit@0.18.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
 ```
 
 Review the plan, then replace `--dry-run` with `--yes` to create `./comparison` and run the local checks. The verifier defaults to `node --test`. Preparation makes zero model calls. Next, preview the generated evaluation.
 
 ```bash
-npx skillfit@0.17.0 eval --request ./comparison/request.json --dry-run
+npx skillfit@0.18.0 eval --request ./comparison/request.json --dry-run
 ```
 
 Check `plan.evaluation.agentPreflight.status` and the two-invocation ceiling, one run per version. If preflight flags a globally installed copy, use a separate agent profile where that Skill is absent. [Preparing a clean comparison](docs/guides/first-real-eval.md#4-prepare-a-real-comparison)
@@ -71,19 +77,19 @@ Check `plan.evaluation.agentPreflight.status` and the two-invocation ceiling, on
 When you are ready to spend, replace `--dry-run` with `--plan-sha` followed by `plan.sha256` from a fresh preview. Then read the report for the adoption decision, task outcomes, and costs.
 
 ```bash
-npx skillfit@0.17.0 report eval ./comparison/runs/revision-001
+npx skillfit@0.18.0 report eval ./comparison/runs/revision-001
 ```
 
 This first pair can surface a regression or a cost increase. Eligibility to adopt requires independent validation. [Preparation, spending limits, and validation](docs/reference/eval-component.md#prepare-a-first-revision-comparison)
 
 ## Try the reporting workflow without model calls
 
-On npm 0.17.0, run the same example in three steps. No agent CLI, login or model calls are required. To repeat it, change `controls-001` in both of the last two commands.
+To inspect the steps behind the [offline demo](#try-the-offline-demo), run the checks, self-test and report separately. To repeat this sequence, change `controls-001` in both of the last two commands.
 
 ```bash
-npx skillfit@0.17.0 bench check code-review
-npx skillfit@0.17.0 bench self-test code-review --suite existing-mock-arms --runs-root ./runs --run-group controls-001 --yes
-npx skillfit@0.17.0 report eval ./runs/controls-001/existing-mock-arms
+npx skillfit@0.18.0 bench check code-review
+npx skillfit@0.18.0 bench self-test code-review --suite existing-mock-arms --runs-root ./runs --run-group controls-001 --yes
+npx skillfit@0.18.0 report eval ./runs/controls-001/existing-mock-arms
 ```
 
 <p align="center">
@@ -103,7 +109,7 @@ Paired eval defaults to **5 trials per condition**: 8 tasks require 80 agent exe
 ## Install
 
 ```bash
-npx skillfit@0.17.0 --help
+npx skillfit@0.18.0 --help
 ```
 
 Requires Node.js 22+. The CLI help runs locally once npm has resolved the package. [Choose your build](docs/README.md#choose-your-build) covers package and source versions, availability checks, and older releases.
@@ -142,10 +148,10 @@ The instructions the agent should follow.
 Then scaffold a case and preview an evaluation:
 
 ```bash
-npx skillfit@0.17.0 bench init my-bench --kind command --dry-run
-npx skillfit@0.17.0 bench init my-bench --kind command --yes
-npx skillfit@0.17.0 bench check ./my-bench --json
-npx skillfit@0.17.0 eval ./my-skill --bench ./my-bench --mode installed --agent codex --trials 1 --max-calls 2 --runs-root ./runs --run-group first-eval --json --dry-run
+npx skillfit@0.18.0 bench init my-bench --kind command --dry-run
+npx skillfit@0.18.0 bench init my-bench --kind command --yes
+npx skillfit@0.18.0 bench check ./my-bench --json
+npx skillfit@0.18.0 eval ./my-skill --bench ./my-bench --mode installed --agent codex --trials 1 --max-calls 2 --runs-root ./runs --run-group first-eval --json --dry-run
 ```
 
 Replace the teaching fixture, prompt, verifier and oracle before measuring benefit. The preview declares two calls and makes none. Inspect `plan.evaluation.agentPreflight.status`; login remains unknown offline. Keep cases and runs in separate directories. Continue with [your first real evaluation](docs/guides/first-real-eval.md).
@@ -190,7 +196,7 @@ Build that checkout once:
 ```bash
 git clone https://github.com/remote-controlled-man/skillfit.git
 cd skillfit
-git switch --detach f707379630e678b94f32112684fa65f61579adab
+git switch --detach 70ca9f3c4d9cddbbb9c7e1dff70a01e58415157a
 npm ci
 npm run build
 node dist/cli.js --help
@@ -202,7 +208,7 @@ node dist/cli.js eval skills/skillfit --bench code-review --agent codex --dry-ru
 node dist/cli.js install --agent codex --dry-run
 ```
 
-The detached commit includes OCR rules comparisons and Skill-read diagnostics. Building it prints 0.16.5 because the 0.17.0 version update comes later.
+The detached commit includes the offline demo and Responses API support. It builds as 0.17.0 because it predates the 0.18.0 version update.
 For development on your own checkout, follow
 [CONTRIBUTING.md](https://github.com/remote-controlled-man/skillfit/blob/main/CONTRIBUTING.md).
 
@@ -321,7 +327,7 @@ Current source keeps task inputs in benches and generated observations in explic
 
 | Command | What it does | Writes? |
 |---|---|---|
-| `demo` | Try a simulated comparison offline (current source) | Saves a fresh report and evidence under `./runs` |
+| `demo` | Try a simulated comparison offline | Saves a fresh report and evidence under `./runs` |
 | `doctor` | Inspect agent configuration, invalid Skills, conflicts and supported MCP declarations | Read-only; `--strict` changes only the exit status |
 | `report` | Summarize observed Skill usage or render saved evaluation results | Only `report eval --export --yes` writes a fresh replay directory |
 | `eval <target>` | Compare a Skill, rules or MCP overlay; trigger mode observes Skill activation | Saves runs; real evaluations call an agent/model |
@@ -361,16 +367,16 @@ See the [original study records](https://github.com/remote-controlled-man/skillf
 `report` and `doctor` read this machine and do not call a model.
 
 ```bash
-npx skillfit@0.17.0 report
-npx skillfit@0.17.0 doctor
-npx skillfit@0.17.0 doctor --json
-npx skillfit@0.17.0 doctor --strict
+npx skillfit@0.18.0 report
+npx skillfit@0.18.0 doctor
+npx skillfit@0.18.0 doctor --json
+npx skillfit@0.18.0 doctor --strict
 ```
 
 The JSON output is a `skillfit.doctor-report` [version-1 document](docs/schemas/doctor-report.schema.json) with Agent detection, Rules/Skills/MCP checks and matching summary counts. Findings remain advisory and exit 0 by default; `--strict` explicitly exits 1 when a FAIL exists, while an unknown Agent exits 2. Every doctor mode stays read-only: no model call, MCP connection or configuration write is performed.
 
 ```console
-$ npx skillfit@0.17.0 report --agent codex
+$ npx skillfit@0.18.0 report --agent codex
 
 codex — 280 session(s), 280 transcript(s)
   skill                          FIRES  SESSIONS  LAST SEEN

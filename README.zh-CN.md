@@ -42,7 +42,13 @@ skillfit 用新旧两版跑同一批任务，报告任务结果、Token 消耗�
 
 通过率提高了，为什么还建议保留旧版？用 5 组模拟答案试一次。无需准备 Skill、安装 agent CLI 或登录，**模型调用为零**。
 
-**仅当前源码支持。** 安装本地构建的版本后运行下面的命令。使用 npm 0.17.0 时，请看[三步示例](#不调用模型试跑评测报告)。
+准备 Node.js 22 或更高版本，在能保存结果的目录里运行下面的命令。
+
+```bash
+npx skillfit@0.18.0 demo
+```
+
+如果已经安装了 skillfit 0.18.0，可以直接运行下面的命令。
 
 ```bash
 skillfit demo
@@ -57,13 +63,13 @@ skillfit demo
 准备 Node.js 22+、Codex CLI 和两个完整的 Skill 目录。两个版本的内容要有差异，`SKILL.md` 声明的 `name` 须相同。把 `fix_sha` 设为 `./project` 中包含回归测试的真实修复提交，把原始任务请求存入 `./issue.md`。
 
 ```bash
-npx skillfit@0.17.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
+npx skillfit@0.18.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
 ```
 
 检查计划，再把 `--dry-run` 换成 `--yes`，创建 `./comparison` 并执行本地检查。默认用 `node --test` 判分，准备阶段不会调用模型。接着预览生成的评测。
 
 ```bash
-npx skillfit@0.17.0 eval --request ./comparison/request.json --dry-run
+npx skillfit@0.18.0 eval --request ./comparison/request.json --dry-run
 ```
 
 检查 `plan.evaluation.agentPreflight.status` 和两次任务调用的上限，每版各跑一次。预览如果提醒已全局安装同名 Skill，换到没有全局加载该 Skill 的独立 agent 环境。[准备干净的对比环境](docs/guides/first-real-eval.md#4-prepare-a-real-comparison)
@@ -71,19 +77,19 @@ npx skillfit@0.17.0 eval --request ./comparison/request.json --dry-run
 确认这次开销后，把 `--dry-run` 换成 `--plan-sha`，并传入最新预览里的 `plan.sha256`。运行完成后读取报告，查看采用判断、任务结果和开销。
 
 ```bash
-npx skillfit@0.17.0 report eval ./comparison/runs/revision-001
+npx skillfit@0.18.0 report eval ./comparison/runs/revision-001
 ```
 
 第一对结果可以暴露回归或开销增长。正式判断可采用需要独立验证。[准备评测、设定开销上限与验证](docs/reference/eval-component.md#prepare-a-first-revision-comparison)
 
 ## 不调用模型，试跑评测报告
 
-使用 npm 0.17.0 时，可以分三步运行同一个示例。无需安装 agent CLI 或登录，模型调用为零。再次运行时，把最后两条命令中的 `controls-001` 一起换成新名字。
+要看[离线演示](#试跑离线演示)的每一步，可以分别运行检查、自检和报告命令。重复这三步时，把最后两条命令中的 `controls-001` 一起换成新名字。
 
 ```bash
-npx skillfit@0.17.0 bench check code-review
-npx skillfit@0.17.0 bench self-test code-review --suite existing-mock-arms --runs-root ./runs --run-group controls-001 --yes
-npx skillfit@0.17.0 report eval ./runs/controls-001/existing-mock-arms
+npx skillfit@0.18.0 bench check code-review
+npx skillfit@0.18.0 bench self-test code-review --suite existing-mock-arms --runs-root ./runs --run-group controls-001 --yes
+npx skillfit@0.18.0 report eval ./runs/controls-001/existing-mock-arms
 ```
 
 <p align="center">
@@ -103,7 +109,7 @@ npx skillfit@0.17.0 report eval ./runs/controls-001/existing-mock-arms
 ## 安装
 
 ```bash
-npx skillfit@0.17.0 --help
+npx skillfit@0.18.0 --help
 ```
 
 需要 Node.js 22+。npm 解析到包后，CLI 帮助在本地运行。[选择构建](docs/README.md#choose-your-build)涵盖 npm 包和源码版本、可用性检查及旧版发布文档。
@@ -142,10 +148,10 @@ The instructions the agent should follow.
 然后脚手架一个 case 并预览评测：
 
 ```bash
-npx skillfit@0.17.0 bench init my-bench --kind command --dry-run
-npx skillfit@0.17.0 bench init my-bench --kind command --yes
-npx skillfit@0.17.0 bench check ./my-bench --json
-npx skillfit@0.17.0 eval ./my-skill --bench ./my-bench --mode installed --agent codex --trials 1 --max-calls 2 --runs-root ./runs --run-group first-eval --json --dry-run
+npx skillfit@0.18.0 bench init my-bench --kind command --dry-run
+npx skillfit@0.18.0 bench init my-bench --kind command --yes
+npx skillfit@0.18.0 bench check ./my-bench --json
+npx skillfit@0.18.0 eval ./my-skill --bench ./my-bench --mode installed --agent codex --trials 1 --max-calls 2 --runs-root ./runs --run-group first-eval --json --dry-run
 ```
 
 测收益前先把教学用 fixture、prompt、verifier 和 oracle 换成真实任务。预览声明两次调用，实际不调用。检查 `plan.evaluation.agentPreflight.status`；离线登录状态仍未知。case 与运行记录分开放。继续阅读[第一次真实评测](docs/guides/first-real-eval.md)。
@@ -188,7 +194,7 @@ F1                  : 0.20 (no CI: a harmonic mean of two proportions has no clo
 ```bash
 git clone https://github.com/remote-controlled-man/skillfit.git
 cd skillfit
-git switch --detach f707379630e678b94f32112684fa65f61579adab
+git switch --detach 70ca9f3c4d9cddbbb9c7e1dff70a01e58415157a
 npm ci
 npm run build
 node dist/cli.js --help
@@ -200,7 +206,7 @@ node dist/cli.js eval skills/skillfit --bench code-review --agent codex --dry-ru
 node dist/cli.js install --agent codex --dry-run
 ```
 
-这个固定提交已包含 OCR 规则对照和 Skill 读取诊断。该提交早于 0.17.0 的版本更新，构建后显示 0.16.5。要在自己的检出上开发，请按 [CONTRIBUTING.md](https://github.com/remote-controlled-man/skillfit/blob/main/CONTRIBUTING.md) 操作。
+这个固定提交已包含离线演示和 Responses API 支持。该提交早于 0.18.0 的版本更新，构建后显示 0.17.0。要在自己的检出上开发，请按 [CONTRIBUTING.md](https://github.com/remote-controlled-man/skillfit/blob/main/CONTRIBUTING.md) 操作。
 
 构建后的检查和预览都在离线运行，`doctor` 只读取配置。适配器覆盖 **Claude Code**、**OpenAI Codex CLI** 与 **Kimi Code**。[当前源码能力表](docs/guides/experiment-workflow.md#executor-capabilities)列出模式、触发记录读取、Token 和缓存限制，以及验证范围。
 
@@ -315,7 +321,7 @@ node ./exports/my-run/reproduce.mjs
 
 | 命令 | 干什么 | 写文件？ |
 |---|---|---|
-| `demo` | 离线试跑模拟对比（当前源码） | 在 `./runs` 下新建目录，保存报告和证据 |
+| `demo` | 离线试跑模拟对比 | 在 `./runs` 下新建目录，保存报告和证据 |
 | `doctor` | 检查 agent 配置、无效 Skill、冲突和受支持的 MCP 声明 | 只读；`--strict` 只改变退出状态 |
 | `report` | 汇总观察到的 Skill 使用情况，或读取已保存评测结果 | 只有 `report eval --export --yes` 写入全新回放目录 |
 | `eval <target>` | 比较 Skill、规则或 MCP 覆盖层；trigger 模式观察 Skill 触发 | 保存运行记录；真实评测调用 agent/模型 |
@@ -355,16 +361,16 @@ bench 包含 `bench.json`、fixtures 和确定性 verifier。参见[Bench 编写
 `report` 和 `doctor` 只读这台机器，不调用模型。
 
 ```bash
-npx skillfit@0.17.0 report
-npx skillfit@0.17.0 doctor
-npx skillfit@0.17.0 doctor --json
-npx skillfit@0.17.0 doctor --strict
+npx skillfit@0.18.0 report
+npx skillfit@0.18.0 doctor
+npx skillfit@0.18.0 doctor --json
+npx skillfit@0.18.0 doctor --strict
 ```
 
 JSON 输出是 `skillfit.doctor-report` [v1 文档](docs/schemas/doctor-report.schema.json)，包含 Agent 检测、Rules/Skills/MCP 检查及一致的汇总计数。默认情况下发现异常仍是建议信息并退出 0；`--strict` 在存在 FAIL 时显式退出 1，未知 Agent 仍退出 2。所有 doctor 模式都保持只读：不调用模型、不连接 MCP，也不修改配置。
 
 ```console
-$ npx skillfit@0.17.0 report --agent codex
+$ npx skillfit@0.18.0 report --agent codex
 
 codex — 280 session(s), 280 transcript(s)
   skill                          FIRES  SESSIONS  LAST SEEN

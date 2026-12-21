@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.18.0 — Try an offline comparison with one command
+
+- Run `skillfit demo` to grade five pairs of simulated answers without an
+  agent, a login or a model call. The summary shows how the pass rate can
+  rise from 2/5 to 4/5 while a regression still rules out an upgrade.
+- Open the full report and follow its links to the saved outputs, verifier
+  results and receipts. Each demo run creates its own directory under `./runs`.
+- Set `SKILLFIT_API_FORMAT=responses` to opt into the Responses API for text
+  evaluations. Chat Completions remains the default and is still required
+  for the optional API judge.
+- Correct the description of the eight tasks in the bundled debugging bench.
+
 ## 0.17.0 — Compare OCR rules and explain Skill-read evidence
 
 - Compare two project `AGENTS.md` overlays on the same imported OCR case.
