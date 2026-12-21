@@ -58,6 +58,28 @@ From a checkout of this revision, use `node dist/cli.js demo` after building. Ea
 
 **The self-test passes when it catches the regression.** The candidate improves from 2/5 to 4/5 but fails `summarize-s1` by adding a code review to a user-facing changelog. Keep the baseline in this example. Testing your own Skill requires a real comparison.
 
+### Preview one task with your Skill
+
+**Available in this checkout, upcoming on npm.** The published 0.18.0 and the pinned source example below predate `compare`. Build this checkout with `npm ci` and `npm run build`, then use `node dist/cli.js` in place of `skillfit` below. With the local build installed, follow the hint at the end of `demo`.
+
+Replace the paths with two complete Skill directories, **old first**. Both need the same `name` in `SKILL.md` and different contents. No fix commit or login is needed to preview.
+
+```bash
+skillfit compare ./skill-old ./skill-new
+```
+
+Pick a task by number or ID. For a review Skill, try `review-r1`. The answer must identify all three seeded defects with file evidence and avoid the verifier's false positives. To skip the menu, including in a non-interactive shell, use the task ID.
+
+```bash
+skillfit compare ./skill-old ./skill-new --task review-r1 --dry-run
+```
+
+`compare` **only previews**. It runs no verifier or model and creates no run directory. Check the two fingerprints, the task and the pass criteria. The plan uses the same prompt and files for **one agent call per version, two total**, with the judge off. A call is an agent session, so this cap does not limit tokens or cost. One pair can reveal a regression but cannot justify an upgrade.
+
+If you see `BLOCKED`, fix the listed issue and preview again. Codex is the default. Select another installed CLI with `--agent claude-code` or `--agent kimi-code`. Login stays unknown offline. When the checks pass, the printed `eval` command shows the full dry-run.
+
+If neither code review nor debugging fits, use `--bench ./my-bench` with [your own tasks](#bring-your-own-bench) or start from a real fix below.
+
 ### Compare your own revision
 
 With Node.js 22+ and the Codex CLI, have both complete Skill directories ready. The versions must differ and declare the same `name` in `SKILL.md`. Set `fix_sha` to a real fix commit in `./project` that includes the regression tests. Save the original task request in `./issue.md`.
@@ -328,6 +350,7 @@ Current source keeps task inputs in benches and generated observations in explic
 | Command | What it does | Writes? |
 |---|---|---|
 | `demo` | Try a simulated comparison offline | Saves a fresh report and evidence under `./runs` |
+| `compare` | Preview one task with two Skill versions | Local build, read-only, zero model calls |
 | `doctor` | Inspect agent configuration, invalid Skills, conflicts and supported MCP declarations | Read-only; `--strict` changes only the exit status |
 | `report` | Summarize observed Skill usage or render saved evaluation results | Only `report eval --export --yes` writes a fresh replay directory |
 | `eval <target>` | Compare a Skill, rules or MCP overlay; trigger mode observes Skill activation | Saves runs; real evaluations call an agent/model |

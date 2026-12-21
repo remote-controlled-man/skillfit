@@ -25,6 +25,14 @@ export interface RevisionPreparationOptions {
   log?: (line: string) => void;
 }
 
+/** Validate both complete directories before asking the user to choose a task. */
+export function inspectSkillRevisions(baselineSkill: string, candidateSkill: string) {
+  const baseline = collectInstalledSkillTarget(baselineSkill);
+  const candidate = collectInstalledSkillTarget(candidateSkill);
+  assertSkillRevisionTargets(candidate, baseline);
+  return { baseline, candidate };
+}
+
 /** One fresh development comparison. No executor or user configuration writer is reachable. */
 export async function prepareSkillRevision(
   options: RevisionPreparationOptions,
@@ -61,9 +69,10 @@ export async function prepareSkillRevision(
     }
   };
   assertFresh();
-  const candidate = collectInstalledSkillTarget(options.candidateSkill);
-  const baseline = collectInstalledSkillTarget(options.baselineSkill);
-  assertSkillRevisionTargets(candidate, baseline);
+  const { candidate, baseline } = inspectSkillRevisions(
+    options.baselineSkill,
+    options.candidateSkill,
+  );
   for (const target of [baseline, candidate]) {
     const rel = relative(target.sourceDir, workspace);
     if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)))
