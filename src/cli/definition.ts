@@ -174,6 +174,8 @@ const COMMAND_HELP: Record<string, string> = {
 Use complete directories with the same SKILL.md name and different contents.
 Choose one task in a terminal or pass --task (required with --json).
 Use --bench code-review or debugging for bundled tasks, or --bench ./my-bench.
+Local previews quote the prompt and highlight an "Acceptance criteria" or "验收标准" heading.
+The verifier grades the answer or files. The preview omits rubric contents.
 Always a dry-run. Plans one agent call per version, capped at two, with no judge.
 Example: skillfit compare ./skill-old ./skill-new --task review-r1`,
   ),

@@ -17,6 +17,13 @@ import type { InputMode } from "../evaluation/measurement/paired-contract.js";
 import type { ResolvedEvalInputs } from "../evaluation/application/planning.js";
 import type { EvalPresentation } from "../evaluation/application/evaluation.js";
 
+export const functionalPreflight = {
+  "executable-only": "checked executable availability only. Functional result pending.",
+  deferred:
+    "relative executable will be resolved in the delivered project. Functional result pending.",
+  unavailable: "executable unavailable. Functional result pending.",
+};
+
 function formatK(value: number): string {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
@@ -291,16 +298,8 @@ export function evaluationPlanLines(resolved: ResolvedEvalInputs): string[] {
       );
       if (row.functionalCommand)
         log(`  Functional command argv: ${JSON.stringify(row.functionalCommand)}`);
-      if (row.functionalCommandCheck === "executable-only")
-        log(
-          "  Functional preflight: checked executable availability only. Functional result pending.",
-        );
-      else if (row.functionalCommandCheck === "deferred")
-        log(
-          "  Functional preflight: relative executable will be resolved in the delivered project. Functional result pending.",
-        );
-      else if (row.functionalCommandCheck === "unavailable")
-        log("  Functional preflight: executable unavailable. Functional result pending.");
+      if (row.functionalCommandCheck)
+        log(`  Functional preflight: ${functionalPreflight[row.functionalCommandCheck]}`);
       if (row.rulesSources) {
         log(`  Baseline AGENTS.md source: ${row.rulesSources.baseline}`);
         log(`  Treatment AGENTS.md source: ${row.rulesSources.treatment}`);

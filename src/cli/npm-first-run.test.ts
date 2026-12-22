@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,6 +162,7 @@ test("compare hands off a capped eval preview without starting the agent or a co
   const { cwd, args, invoke } = revisions(t);
   const help = invoke(["compare", "--help"]).stdout;
   assert.match(help, /compare <old-skill> <new-skill>/);
+  assert.match(help, /prompt.*Acceptance criteria/);
   assert.match(help, /--task review-r1/);
   assert.match(help, /0 model calls/);
   const windows = process.platform === "win32";
@@ -219,13 +221,70 @@ test("compare keeps local IDs distinct from menu numbers and bundled tasks", asy
   );
   const out = invoke([...args, "--bench", "./code-review", "--task", "review-r1"], 0, true).stdout;
   assert.match(out, /local \/ review-r1/);
-  assert.match(out, /grade.mjs/);
-  assert.match(out, /grading.md/);
-  assert.doesNotMatch(out, /seeded defects|pricing/);
+  assert.match(out, /Request +Write a release note\./);
+  assert.match(out, /Pass +.*final answer.*exit 0/);
+  assert.match(out, /Check +Answer via node grade\.mjs/);
+  assert.match(out, /Rubric +.*grading\.md.*judge off/);
+  assert.doesNotMatch(out, /One paragraph|seeded defects|pricing/);
   const selected = await chooseInTerminal(cwd, [...args, "--bench", "./code-review"], "2\n");
+  assert.match(selected, /review-r1 +Write a release note\./);
   assert.match(selected, /Task +local \/ review-r1/);
   const numeric = invoke([...args, "--bench", "./code-review", "--task", "2"], 0, true).stdout;
   assert.match(numeric, /Task +local \/ 2 /);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+test("compare keeps explicit criteria visible below a long local prompt without running the verifier", (t) => {
+  const { cwd, args, invoke } = revisions(t);
+  const bench = join(cwd, "local");
+  mkdirSync(join(bench, "files"), { recursive: true });
+  const request = "# Fix inventory\r\n\u001b[31mCancel once.\u001b[0m\n" + "Details. ".repeat(120);
+  writeFileSync(
+    join(bench, "question.md"),
+    request + "\n## 验收标准\n- 只释放一次库存\n- 允许重用编号\n\n## Notes\nUnrelated notes.",
+  );
+  writeFileSync(
+    join(bench, "verify.mjs"),
+    "import { writeFileSync } from 'node:fs'; writeFileSync('ran', 'yes');",
+  );
+  writeFileSync(
+    join(bench, "bench.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      tasks: [
+        {
+          id: "cancel",
+          fixture: "files",
+          prompt: "question.md",
+          verifierKind: "command",
+          verifier: "node verify.mjs",
+        },
+      ],
+    }),
+  );
+  const local = [...args, "--bench", "./local"];
+  const menu = invoke(local, 1).stderr;
+  assert.match(menu, /cancel +Fix inventory.*Cancel once.*…/);
+  const preview = [...local, "--task", "cancel"];
+  const out = invoke(preview).stdout;
+  assert.match(out, /Request +Fix inventory.*Cancel once.*…/);
+  assert.match(out, /Criteria +.*只释放一次库存.*允许重用编号/);
+  assert.match(out, /Pass +.*final workspace.*exit 0/);
+  assert.doesNotMatch(menu + out, /\u001b|Unrelated notes/);
+  assert.doesNotMatch(invoke([...preview, "--json"]).stdout, /Fix inventory|只释放一次库存/);
+  writeFileSync(join(bench, "question.md"), "Cancel.\n## Acceptance criteria\nRelease once.");
+  assert.match(invoke(preview).stdout, /Criteria +Release once\. \(from prompt\)/);
+  // A prompt can pass the manifest's path checks through a linked parent directory.
+  mkdirSync(join(cwd, "external"));
+  writeFileSync(join(cwd, "external", "question.md"), "Private external content");
+  symlinkSync(join(cwd, "external"), join(bench, "linked"), "junction");
+  const manifest = join(bench, "bench.json");
+  writeFileSync(
+    manifest,
+    readFileSync(manifest, "utf8").replace("question.md", "linked/question.md"),
+  );
+  assert.doesNotMatch(invoke(local, 1).stderr + invoke(preview).stdout, /Private external content/);
+  assert.equal(existsSync(join(bench, "ran")), false);
   assert.equal(existsSync(join(cwd, "runs")), false);
 });
 

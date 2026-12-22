@@ -1,12 +1,14 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
 import { resolveBenchDir } from "../bench/location.js";
 import { loadBench } from "../bench/read.js";
 import { plannedEvalResult, prepareEvaluation } from "../evaluation/application/planning.js";
 import { inspectSkillRevisions } from "../evaluation/application/preparation.js";
 import { packagePath } from "../shared/package-root.js";
 import { CLI_COMMAND } from "./definition.js";
+import { functionalPreflight } from "./eval-display.js";
 
 // Short descriptions for people choosing a task. Never add these hints to the agent prompt.
 const bundled = ["code-review", "debugging"];
@@ -101,6 +103,35 @@ const guides = new Map<string, [string, string]>([
   ],
 ]);
 
+function excerpt(value: string, limit: number): string {
+  const text = stripVTControlCharacters(value)
+    .replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ")
+    .trim();
+  return text.length > limit
+    ? text
+        .slice(0, limit)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd() + "…"
+    : text;
+}
+
+// Only quote the task the agent will see. A rubric can contain the answer key.
+function requestPreview(dir: string, prompt: string, limit: number) {
+  const source = join(realpathSync(dir), prompt);
+  if (realpathSync(source) !== source)
+    return { request: "Linked prompt. Inspect the prompt file." };
+  const sections = readFileSync(source, "utf8").split(/(?=^#{1,6}[ \t]+)/m);
+  const heading = /^#{1,6}[ \t]+(?:Acceptance criteria|验收标准)[ \t]*\r?\n/i;
+  const index = sections.findIndex((section) => heading.test(section));
+  const criteria =
+    index < 0 ? "" : excerpt(sections.splice(index, 1)[0]!.replace(heading, ""), 480);
+  const request = excerpt(sections.join("").replace(/^#{1,6}[ \t]+/, ""), limit);
+  return {
+    request: request || criteria || "Empty prompt. Check the prompt file.",
+    criteria: request && criteria,
+  };
+}
+
 function choicesFor(bench?: string) {
   return (bench === undefined ? bundled : [bench]).flatMap((name) => {
     // A local directory named "code-review" must never inherit the bundled pass criteria.
@@ -119,9 +150,9 @@ function choicesFor(bench?: string) {
 async function choose(choices: ReturnType<typeof choicesFor>) {
   const menu = [
     "Pick one task that matches your Skill. Preview only, 0 model calls.",
-    ...choices.flatMap(({ group, id, guide, prompt }, index) => [
+    ...choices.flatMap(({ group, id, guide, prompt, dir }, index) => [
       ...(group !== choices[index - 1]?.group ? [group] : []),
-      `  ${String(index + 1).padStart(2)}  ${id.padEnd(17)} ${guide?.[0] ?? prompt}`,
+      `  ${String(index + 1).padStart(2)}  ${id.padEnd(17)} ${guide?.[0] ?? requestPreview(dir, prompt, 80).request}`,
     ]),
     ...(choices.some(({ id }) => /^\d+$/.test(id))
       ? ["Numbers select menu rows. Use --task for numeric IDs."]
@@ -204,8 +235,15 @@ export async function runCompare(
   if (options.json) return JSON.stringify(plannedEvalResult(plan), null, 2);
   const p = plan.evaluation;
   const task = resolved.bench.tasks[0]!;
+  const files = task.verifierKind === "command";
+  const local = choice.guide ? undefined : requestPreview(p.bench.dir, task.prompt, 480);
   const scopeBlocked = p.measurementScope?.assessment === "unsupported";
   const workflow = p.workflow?.[0];
+  const pass =
+    choice.guide?.[1] ??
+    (workflow
+      ? "Both functional and workflow checks must pass."
+      : `The verifier checks the ${files ? "final workspace" : "final answer (_output.md)"} and must exit 0.`);
   const blocked =
     p.agentPreflight.status === "blocked" || scopeBlocked || workflow?.capture === "unavailable";
   // eval lets local directories shadow bare bench names. Preserve the previewed source.
@@ -224,21 +262,34 @@ export async function runCompare(
     `Plan         Install ${p.target.name} separately for ${agent}, same prompt and files`,
     `Calls        Old ${p.trials} + new ${p.trials} = ${p.plannedCalls} agent calls, ceiling ${p.maxCalls}, judge off`,
     "",
-    `Task         ${p.bench.name} / ${task.id}  ·  ${choice.guide?.[0] ?? task.prompt}`,
-    `Pass         ${choice.guide?.[1] ?? "The local verifier must pass. Inspect the rules before running."}`,
-    `Check        ${task.verifierKind === "command" ? "Files" : "Answer"} via ${task.verifier}`,
+    `Task         ${p.bench.name} / ${task.id}  ·  ${choice.guide?.[0] ?? (files ? "File changes" : "Written answer")}`,
+    ...(local ? [`Request      ${local.request}`] : []),
+    ...(local?.criteria ? [`Criteria     ${local.criteria} (from prompt)`] : []),
+    `Pass         ${pass}`,
+    `Check        ${files ? "Files" : "Answer"} via ${task.verifier}`,
+    ...(workflow?.functionalCommand
+      ? [
+          `Function     ${workflow.functionalCommand.map((arg) => (/^[a-zA-Z0-9_./-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(" ")}`,
+        ]
+      : []),
+    ...(workflow?.functionalCommandCheck
+      ? [`Preflight    ${functionalPreflight[workflow.functionalCommandCheck]}`]
+      : []),
+    ...(workflow
+      ? [
+          `Workflow     ${workflow.question}`,
+          `Expected     ${workflow.expectation}`,
+          `Capture      ${workflow.capture} · ${workflow.reason}`,
+        ]
+      : []),
     ...(choice.guide
       ? []
       : [
           `Prompt       ${join(p.bench.dir, task.prompt)}`,
-          ...(task.rubric ? [`Rubric       ${join(p.bench.dir, task.rubric)}`] : []),
+          ...(task.rubric
+            ? [`Rubric       ${join(p.bench.dir, task.rubric)} (reference only, judge off)`]
+            : []),
         ]),
-    ...(workflow
-      ? [
-          `Workflow     ${workflow.question} ${workflow.expectation}`,
-          `Capture      ${workflow.capture} · ${workflow.reason}`,
-        ]
-      : []),
     "             No verifier ran. One pair cannot justify an upgrade.",
     "",
     `Environment  ${blocked ? "BLOCKED" : "Offline checks passed"} · login unknown (check separately)`,

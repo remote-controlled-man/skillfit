@@ -482,11 +482,39 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
     return path;
   };
   const runs = join(root, "runs");
+  const old = revision("old");
+  const candidate = revision("new");
+  const compare = () =>
+    execFileSync(
+      process.execPath,
+      [
+        join(process.cwd(), "dist/cli.js"),
+        "compare",
+        old,
+        candidate,
+        "--bench",
+        output,
+        "--task",
+        "refresh-review",
+        "--dry-run",
+      ],
+      { cwd: root, encoding: "utf8", env },
+    );
+  const summary = compare();
+  assert.match(summary, /Request +Fix this retry\./);
+  assert.match(summary, /Pass +.*functional.*workflow/i);
+  assert.match(summary, /Function +node -e .*tests\/test_retry\.py/);
+  assert.match(summary, /executable availability only.*pending/i);
+  assert.match(summary, /Workflow +Did the agent complete/);
+  assert.match(summary, /Expected +One new round.*untracked tests.*valid prior review/);
+  assert.match(summary, /Capture +available/);
+  assert.match(summary, /No verifier ran/);
+  assert.equal(existsSync(runs), false);
   const args = [
     "eval",
-    revision("new"),
+    candidate,
     "--baseline-skill",
-    revision("old"),
+    old,
     "--bench",
     output,
     "--agent",
@@ -536,7 +564,16 @@ test("bundled OCR template exercises the paired CLI path with offline stand-ins"
   assert.equal(missing.capture, "unavailable");
   assert.match(missing.reason, /starting fixture.*inventory\.py/i);
   renameSync(fixtureFile + ".backup", fixtureFile);
+  writeFileSync(
+    originPath,
+    JSON.stringify({ ...origin, functionalCommand: ["missing-functional-ocr-test"] }),
+  );
+  const unavailable = compare();
+  assert.match(unavailable, /Preflight +executable unavailable.*pending/i);
+  assert.match(unavailable, /Environment +BLOCKED/);
+  assert.doesNotMatch(unavailable, /Full preview/);
   writeFileSync(originPath, JSON.stringify({ ...origin, functionalCommand: ["./check-tests"] }));
+  assert.match(compare(), /relative executable.*delivered project.*pending/i);
   const deferred = run(...args, "--dry-run");
   assert.equal(deferred.status, 0, deferred.stderr);
   assert.equal(
