@@ -2,17 +2,17 @@
 
 ## Choose your build
 
-These pages target **0.19.0** and the reviewed source. Source guides use
+These pages target **0.19.1** and the reviewed source. Source guides use
 Node >=22, `npm run build` and `node dist/cli.js`. The pinned
-`npx skillfit@0.19.0` commands name the version these pages describe; the registry
+`npx skillfit@0.19.1` commands name the version these pages describe; the registry
 is the source of truth for what is currently published. Superseded releases keep
 their own documentation: see the
 [0.13.1 documentation](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
 and its [publication record](https://github.com/remote-controlled-man/skillfit/blob/3a3ff415ccef1a3a45d1e2d2cc00d903ab7db850/docs/releases/0.13.1.md).
 The standalone driver and pinned README source example use the
-[reviewed source snapshot](https://github.com/remote-controlled-man/skillfit/tree/f1d566a0e1acc85dcde1fed581525a01512c8449),
-which includes the one-task comparison preview.
-The snapshot builds as 0.18.0 and contains the features targeted for 0.19.0.
+[reviewed source snapshot](https://github.com/remote-controlled-man/skillfit/tree/e039e5ed4a24fd6814ea77538a07df77fa195c50),
+which includes the improved local task preview.
+The snapshot builds as 0.19.0 and contains the changes targeted for 0.19.1.
 Use this source snapshot to try the features while checking package availability
 on npm.
 
