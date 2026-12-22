@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.19.0 — Preview a Skill revision on one task
+
+- Follow the offline demo with `skillfit compare ./skill-old ./skill-new`.
+  Pick one of 13 bundled tasks or select a task from your own bench.
+- Check the pass criteria and environment before spending. The preview plans
+  one agent call per version, capped at two with the judge off. It runs no
+  verifier or model and creates no run directory.
+- Use `--task` to skip the menu or add `--json` to inspect the evaluation plan.
+  A missing agent CLI or a conflicting global Skill can block a live run even
+  when the preview succeeds.
+
 ## 0.18.0 — Try an offline comparison with one command
 
 - Run `skillfit demo` to grade five pairs of simulated answers without an

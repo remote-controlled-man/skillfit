@@ -425,6 +425,7 @@ test("top-level help indexes every command and eval help lists only its options"
   assert.equal(index.status, 0);
   for (const name of [
     "demo",
+    "compare",
     "doctor",
     "report",
     "eval",

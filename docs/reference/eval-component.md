@@ -301,14 +301,14 @@ After editing CLI definitions, build and regenerate with
 <!-- cli-reference:start -->
 | CLI option | Help description |
 | --- | --- |
-| `--agent <id>` | Target/source agent: claude-code \| codex \| kimi-code (default: detected; bundle: codex) |
+| `--agent <id>` | Target/source agent: claude-code \| codex \| kimi-code (default: detected; bundle and compare: codex) |
 | `--mode <mode>` | Eval mode: inject (default) \| installed (paired complete Skill) \| trigger (single arm) |
 | `--baseline-skill <path>` | With --mode installed, compare a previous Skill version against the target |
 | `--request <path>` | Version 1 Skill revision request (JSON output; excludes positional eval options) |
 | `--plan-sha <hash>` | Confirm an eval/calibration/self-test dry-run plan (also needs --run-group) |
-| `--json` | Machine output for doctor, bench check/self-test/list/show/edit/remove, report, eval and calibration |
-| `--bench <path>` | Bench directory for eval (default: bundled benches) |
-| `--task <id>` | With eval/calibration, select cases (repeatable, manifest order); requests use taskIds |
+| `--json` | Machine output for doctor, bench check/self-test/list/show/edit/remove, report, compare, eval and calibration |
+| `--bench <path>` | Bench directory for compare or eval (default: bundled benches) |
+| `--task <id>` | Select one case for compare or repeat for eval/calibration (manifest order); requests use taskIds |
 | `--trials <n>` | Repetitions per condition for eval (integer 1–20; default: 5) |
 | `--max-calls <n>` | Call ceiling for eval / bench check --calibrate / bench add --decompose Also controls baseline calibration repetitions |
 | `--pair-order <order>` | Paired eval: baseline-first (default) \| balanced |

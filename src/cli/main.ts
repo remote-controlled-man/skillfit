@@ -19,6 +19,7 @@ import { exportEvaluation } from "../composition.js";
 import { runBundleExport } from "../composition.js";
 import { runDoctor } from "./doctor.js";
 import { runDemo } from "./demo.js";
+import { runCompare } from "./compare.js";
 import { type EvalOptions } from "./eval.js";
 import { runEvalCli } from "./eval-cli.js";
 import { readComponentJson } from "../shared/read-json.js";
@@ -88,6 +89,24 @@ async function main(): Promise<void> {
   }
   if (values.help || !command) {
     console.log(USAGE);
+    return;
+  }
+  if (command === "compare") {
+    const allowed = ["agent", "bench", "task", "dry-run", "json"];
+    for (const [flag, value] of Object.entries(values)) {
+      if (value !== false && value !== undefined && !allowed.includes(flag))
+        throw new Error(
+          `--${flag} is unsupported by compare. This command only previews one pair.`,
+        );
+    }
+    const [, old, candidate] = positionals;
+    if (!old || !candidate || positionals.length !== 3)
+      throw new Error(
+        "Usage: skillfit compare <old-skill> <new-skill> [--bench <dir>] [--task <id>]",
+      );
+    if (values.task && (values.task.length !== 1 || !values.task[0]))
+      throw new Error("Select exactly one --task <id>.");
+    console.log(await runCompare(old, candidate, values.task?.[0], values));
     return;
   }
   if (command === "demo") {
@@ -924,7 +943,7 @@ main().catch((err: unknown) => {
   if (
     process.argv.some((arg) => arg === "--request" || arg.startsWith("--request=")) ||
     (process.argv.some((arg) => arg === "--json" || arg.startsWith("--json=")) &&
-      process.argv.includes("eval"))
+      (process.argv.includes("eval") || process.argv.includes("compare")))
   ) {
     console.log(JSON.stringify(componentError(err), null, 2));
     process.exitCode = failureExitCode(2);

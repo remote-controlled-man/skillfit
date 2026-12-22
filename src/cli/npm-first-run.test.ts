@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, type TestContext } from "node:test";
 
 const pkg = fileURLToPath(new URL("../..", import.meta.url)),
@@ -38,6 +39,196 @@ function setup(t: TestContext) {
   return { cwd, skill, invoke };
 }
 
+function revisions(t: TestContext) {
+  const fixture = setup(t);
+  const old = join(fixture.cwd, "previous skill");
+  mkdirSync(old);
+  writeFileSync(
+    join(old, "SKILL.md"),
+    readFileSync(join(fixture.skill, "SKILL.md"), "utf8").replace("Inspect files.", "Read files."),
+  );
+  return { ...fixture, old, args: ["compare", old, fixture.skill] };
+}
+
+test("compare previews exactly one installed pair, even without an agent", (t) => {
+  const { cwd, args, invoke, old, skill } = revisions(t);
+  mkdirSync(join(cwd, "code-review"));
+  const result = JSON.parse(
+    invoke(
+      [...args, "--bench", "code-review", "--task", "review-r1", "--dry-run", "--json"],
+      0,
+      true,
+    ).stdout,
+  );
+  assert.equal(result.status, "planned");
+  assert.equal(result.acceptance.eligibleForUpgrade, false);
+  const plan = result.plan.evaluation;
+  assert.equal(plan.mode, "installed");
+  assert.equal(plan.baseline.sourceDir, old);
+  assert.equal(plan.target.sourceDir, skill);
+  assert.deepEqual(plan.bench.taskIds, ["review-r1"]);
+  assert.equal(plan.trials, 1);
+  assert.equal(plan.plannedCalls, 2);
+  assert.equal(plan.maxCalls, 2);
+  assert.equal(plan.judge, null);
+  assert.equal(plan.agentPreflight.status, "blocked");
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+test("compare lists tasks without guessing and explains the selected checks and blockers", (t) => {
+  const { cwd, args, invoke } = revisions(t);
+  const menu = invoke(args, 1, true).stderr;
+  for (const name of ["code-review", "debugging"]) {
+    const bench = JSON.parse(readFileSync(join(pkg, "benches", name, "bench.json"), "utf8"));
+    for (const task of bench.tasks) assert.ok(menu.includes(task.id), task.id);
+  }
+  assert.match(menu, /--task review-r1/);
+  assert.match(menu, /--bench/);
+  assert.match(menu, /--from-commit/);
+  const review = invoke([...args, "--task", "review-r1"], 0, true).stdout;
+  assert.match(review, /review-r1.*pricing/i);
+  assert.match(review, /Pass.*3 seeded defects.*false positives/i);
+  assert.match(review, /Answer.*seeded-bugs.mjs/);
+  assert.match(review, /Old 1.*new 1.*ceiling 2/i);
+  assert.match(review, /0 model calls/);
+  assert.match(review, /blocked/i);
+  assert.match(review, /missing.*PATH.*codex/);
+  assert.match(review, /Install the selected agent/);
+  assert.match(review, /login.*unknown/i);
+  assert.doesNotMatch(review, /--yes|--plan-sha/);
+  const fix = invoke([...args, "--task", "ttl-cache", "--agent", "claude-code"], 0, true).stdout;
+  assert.match(fix, /debugging.*ttl-cache/);
+  assert.match(fix, /Pass.*expiry/i);
+  assert.match(fix, /Files.*ttl-cache.mjs/);
+  assert.match(fix, /PATH.*claude/);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+async function chooseInTerminal(cwd: string, args: string[], answer: string) {
+  const program = `process.stdin.isTTY = process.stdout.isTTY = true; import(${JSON.stringify(pathToFileURL(cli).href)});`;
+  const child = spawn(process.execPath, ["-e", program, cli, ...args], {
+    cwd,
+    env: { PATH: "", HOME: cwd, USERPROFILE: cwd },
+    timeout: 5000,
+  });
+  let output = "";
+  child.stdout.on("data", (data) => {
+    output += data;
+  });
+  child.stderr.on("data", (data) => {
+    output += data;
+  });
+  child.stdin.write(answer);
+  const [code] = await once(child, "close");
+  assert.equal(code, 0, output);
+  return output;
+}
+
+test("compare accepts a corrected menu choice and exits while terminal input stays open", async (t) => {
+  const { cwd, args } = revisions(t);
+  const output = await chooseInTerminal(cwd, args, "invalid\n1\n");
+  assert.match(output, /Choose one of the listed/);
+  assert.match(output, /Task +code-review \/ review-r1/);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+test("compare rejects wrong inputs or attempts to change its budget or execute", (t) => {
+  const { cwd, args, invoke, skill } = revisions(t);
+  for (const flags of [
+    ["--yes"],
+    ["--max-calls", "4"],
+    ["--trials", "2"],
+    ["--judge-agent", "codex"],
+    ["--task", "ttl-cache"],
+  ])
+    assert.match(
+      invoke([...args, "--task", "review-r1", ...flags], 1).stderr,
+      /unsupported|exactly one/,
+    );
+  assert.match(invoke(["compare", skill, skill], 1).stderr, /identical/);
+  assert.match(invoke(["compare", "./missing", skill], 1).stderr, /Old Skill.*SKILL.md.*missing/);
+  assert.match(
+    invoke(["compare", skill, "./missing", "--task", "review-r1"], 1).stderr,
+    /New Skill.*SKILL.md.*missing/,
+  );
+  const error = JSON.parse(invoke([...args, "--json"], 2).stdout);
+  assert.match(error.error.message, /requires one --task/);
+  assert.match(invoke([...args, "--task", "no-such-task"], 1).stderr, /no-such-task/);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+test("compare hands off a capped eval preview without starting the agent or a configured judge", (t) => {
+  const { cwd, args, invoke } = revisions(t);
+  const help = invoke(["compare", "--help"]).stdout;
+  assert.match(help, /compare <old-skill> <new-skill>/);
+  assert.match(help, /--task review-r1/);
+  assert.match(help, /0 model calls/);
+  const windows = process.platform === "win32";
+  writeFileSync(
+    join(cwd, windows ? "codex.CMD" : "codex"),
+    windows ? "@echo ran > ran" : "#!/bin/sh\necho ran > ran\n",
+    { mode: 0o755 },
+  );
+  const result = spawnSync(process.execPath, [cli, ...args, "--task", "summarize-s1"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { PATH: cwd, HOME: cwd, USERPROFILE: cwd, SKILLFIT_JUDGE: "1" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /at least 2 user-visible changes without review feedback/);
+  assert.match(result.stdout, /Offline checks passed.*login unknown/);
+  assert.match(result.stdout, /SKILLFIT_JUDGE/);
+  assert.match(
+    result.stdout,
+    /skillfit eval .*--baseline-skill .*--task summarize-s1 .*--trials 1 --max-calls 2 .*--dry-run/,
+  );
+  assert.equal(existsSync(join(cwd, "ran")), false);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+  const source = spawnSync(process.execPath, ["dist/cli.js", ...args, "--task", "review-r1"], {
+    cwd: pkg,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { PATH: cwd, HOME: cwd, USERPROFILE: cwd },
+  });
+  assert.equal(source.status, 0, source.stderr);
+  assert.match(source.stdout, /^node dist\/cli.js eval .*--dry-run$/m);
+});
+
+test("compare keeps local IDs distinct from menu numbers and bundled tasks", async (t) => {
+  const { cwd, args, invoke } = revisions(t);
+  const bench = join(cwd, "code-review");
+  mkdirSync(join(bench, "files"), { recursive: true });
+  writeFileSync(join(bench, "files", "input.txt"), "fixture");
+  writeFileSync(join(bench, "question.md"), "Write a release note.");
+  writeFileSync(join(bench, "grading.md"), "One paragraph.");
+  writeFileSync(join(bench, "grade.mjs"), "throw new Error('verifier ran');");
+  writeFileSync(
+    join(bench, "bench.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      name: "local",
+      tasks: ["2", "review-r1"].map((id) => ({
+        id,
+        fixture: "files",
+        prompt: "question.md",
+        rubric: "grading.md",
+        verifier: "node grade.mjs",
+      })),
+    }),
+  );
+  const out = invoke([...args, "--bench", "./code-review", "--task", "review-r1"], 0, true).stdout;
+  assert.match(out, /local \/ review-r1/);
+  assert.match(out, /grade.mjs/);
+  assert.match(out, /grading.md/);
+  assert.doesNotMatch(out, /seeded defects|pricing/);
+  const selected = await chooseInTerminal(cwd, [...args, "--bench", "./code-review"], "2\n");
+  assert.match(selected, /Task +local \/ review-r1/);
+  const numeric = invoke([...args, "--bench", "./code-review", "--task", "2"], 0, true).stdout;
+  assert.match(numeric, /Task +local \/ 2 /);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
 test("demo help explains local output and unsupported options cannot start a run", (t) => {
   const { cwd, invoke } = setup(t);
   const help = invoke(["demo", "--help"]).stdout;
@@ -63,7 +254,7 @@ test("demo explains the bundled regression offline even with a local code-review
   assert.match(stdout, /summarize-s1.*not-a-review/);
   assert.match(stdout, /code review.*changelog/i);
   assert.match(stdout, /5 tasks/);
-  assert.match(stdout, /skillfit eval --help/);
+  assert.match(stdout, /skillfit compare \.\/skill-old \.\/skill-new/);
   assert.match(stdout, /inconclusive/);
   assert.doesNotMatch(stdout, /\[UNKNOWN\]|Experiment plan|# skillfit evaluation/);
 });

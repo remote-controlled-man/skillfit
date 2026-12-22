@@ -12,9 +12,7 @@ import { join } from "node:path";
 export type TokenBudget = TokenBudgetLimits;
 export type SpendingBudget = TokenBudget & { durationSeconds: number | null };
 export type SpendingStopCode =
-  | "EXECUTION_FAILED"
-  | "FINAL_USAGE_MISSING"
-  | "SPENDING_BUDGET_REACHED";
+  "EXECUTION_FAILED" | "FINAL_USAGE_MISSING" | "SPENDING_BUDGET_REACHED";
 
 /** Only controlled budget diagnostics may be copied into a durable session stop reason. */
 export class SpendingBudgetStop extends Error {

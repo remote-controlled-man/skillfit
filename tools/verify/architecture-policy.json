@@ -363,6 +363,7 @@
         "cli/bench-manage.js",
         "cli/bench-source.js",
         "cli/bench.js",
+        "cli/compare.js",
         "cli/confirm.js",
         "cli/demo.js",
         "cli/doctor.js",
