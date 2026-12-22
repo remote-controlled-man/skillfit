@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="342" viewBox="0 0 400 342" role="img" aria-labelledby="title desc" lang="en">
+  <title id="title">Three review tasks improve, but the changelog regresses</title>
+  <desc id="desc">In this simulation the baseline passes two of five tasks. The candidate passes four but adds review comments to a changelog. Keep the baseline.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei", sans-serif }
+    .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    @media (prefers-reduced-motion: no-preference) {
+      @keyframes reveal { 0% { opacity: .8 } 50% { filter: brightness(1.5) } 100% { opacity: 1 } }
+      .gains { animation: reveal .55s .25s }
+      .loss { animation: reveal .45s 1s }
+      .advice { animation: reveal .4s 1.45s }
+    }
+  </style>
+  <defs>
+    <g id="pass">
+      <rect width="78" height="33" rx="7" fill="#123b42"/>
+      <path d="m31 16 6 6 10-11" fill="none" stroke="#65e5cb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="fail">
+      <rect width="78" height="33" rx="7" fill="#21314a"/>
+      <path d="m34 11 10 11m0-11L34 22" stroke="#acbcd5" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <rect width="400" height="342" rx="14" fill="#0c1729"/>
+  <path d="m20 20 6 6-6 6m11 0h9" fill="none" stroke="#55d6c8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="50" y="32" class="mono" fill="#f4f8ff" font-weight="bold" font-size="18">skillfit demo</text>
+  <text x="380" y="32" fill="#b9c9e4" font-size="15" text-anchor="end">5 simulated tasks</text>
+  <path d="M20 50h360" stroke="#2c3d57"/>
+  <g fill="#c5d2e8" font-weight="600" font-size="16">
+    <text x="20" y="77">Task</text>
+    <text x="241" y="77" text-anchor="middle">Old 2/5</text>
+    <text x="341" y="77" text-anchor="middle" fill="#8febd9">New 4/5</text>
+  </g>
+  <g fill="#f4f8ff" font-size="17">
+    <text x="20" y="110">Review 1</text>
+    <text x="20" y="150">Review 2</text>
+    <text x="20" y="190">Review 3</text>
+    <text x="20" y="230">Explain code</text>
+    <text x="20" y="270">Changelog</text>
+  </g>
+  <use xlink:href="#fail" x="202" y="88"/>
+  <use xlink:href="#fail" x="202" y="128"/>
+  <use xlink:href="#fail" x="202" y="168"/>
+  <use xlink:href="#pass" x="202" y="208"/>
+  <use xlink:href="#pass" x="202" y="248"/>
+  <g class="gains">
+    <use xlink:href="#pass" x="302" y="88"/>
+    <use xlink:href="#pass" x="302" y="128"/>
+    <use xlink:href="#pass" x="302" y="168"/>
+  </g>
+  <use xlink:href="#pass" x="302" y="208"/>
+  <g class="loss">
+    <rect x="302" y="248" width="78" height="33" rx="7" fill="#512934" stroke="#ff9a86" stroke-width="1.5"/>
+    <path d="m335 259 12 11m0-11-12 11" stroke="#ffac99" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M341 282v12" stroke="#ff9a86" stroke-width="2" stroke-dasharray="3 3"/>
+  </g>
+  <g class="advice">
+    <rect x="14" y="294" width="372" height="36" rx="8" fill="#342532"/>
+    <text x="200" y="318" text-anchor="middle" font-weight="bold" font-size="16" fill="#ffc0ad">Keep the baseline · Changelog regressed</text>
+  </g>
+</svg>

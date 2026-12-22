@@ -1,47 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="460" viewBox="0 0 1200 460" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">配置的配对实验</title>
-  <desc id="desc">同一个任务分别在基线组和实验组运行。skillfit 比较任务结果、Token 消耗和不确定性，再决定是否安装。</desc>
-  <rect width="1200" height="460" rx="24" fill="#0c1729"/>
-  <rect x="48" y="38" width="54" height="54" rx="13" fill="#172842"/>
-  <path d="M69 52h-5a4 4 0 0 0-4 4v18a4 4 0 0 0 4 4h5m12-26h5a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4h-5" fill="none" stroke="#69d9ce" stroke-width="4" stroke-linecap="round"/>
-  <path d="M75 58 82 65 75 72 68 65Z" fill="#f5f8ff"/>
-  <text x="122" y="63" fill="#f5f8ff" font-family="Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" font-size="30" font-weight="700">用配对实验决定配置</text>
-  <text x="122" y="90" fill="#b7c7d9" font-family="Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif" font-size="18">同一任务，两种配置，结果可复核。</text>
-
-  <g font-family="Noto Sans CJK SC,Microsoft YaHei,PingFang SC,sans-serif">
-    <rect x="48" y="148" width="270" height="246" rx="16" fill="#14253d" stroke="#35506a" stroke-width="2"/>
-    <rect x="70" y="174" width="45" height="51" rx="5" fill="none" stroke="#8eabc2" stroke-width="3"/>
-    <path d="M80 188h25m-25 10h25m-25 10h16" stroke="#8eabc2" stroke-width="3" stroke-linecap="round"/>
-    <text x="70" y="263" fill="#f5f8ff" font-size="25" font-weight="700">同一任务</text>
-    <text x="70" y="303" fill="#cad7e5" font-size="18">提示词＋项目样本</text>
-    <text x="70" y="331" fill="#cad7e5" font-size="18">两组输入保持一致</text>
-
-    <path d="M318 270h57m0 0v-68m0 68v68m0-136h43m-43 136h43" fill="none" stroke="#8eabc2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m410 195 9 7-9 7m0 122 9 7-9 7" fill="none" stroke="#8eabc2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-
-    <rect x="430" y="148" width="300" height="108" rx="15" fill="#14253d" stroke="#55d6c8" stroke-width="2"/>
-    <circle cx="460" cy="180" r="7" fill="#55d6c8"/>
-    <text x="479" y="187" fill="#f5f8ff" font-size="23" font-weight="700">基线组</text>
-    <text x="459" y="226" fill="#cad7e5" font-size="18">当前配置</text>
-
-    <rect x="430" y="286" width="300" height="108" rx="15" fill="#14253d" stroke="#91a7ff" stroke-width="2"/>
-    <circle cx="460" cy="318" r="7" fill="#91a7ff"/>
-    <text x="479" y="325" fill="#f5f8ff" font-size="23" font-weight="700">实验组</text>
-    <text x="459" y="364" fill="#cad7e5" font-size="18">只调整一项配置</text>
-
-    <path d="M730 202h44m-44 138h44m0-138v138m0-69h37" fill="none" stroke="#8eabc2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m803 264 9 7-9 7" fill="none" stroke="#8eabc2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-
-    <rect x="824" y="148" width="328" height="246" rx="16" fill="#14253d" stroke="#526b90" stroke-width="2"/>
-    <text x="850" y="190" fill="#f5f8ff" font-size="25" font-weight="700">比较结果</text>
-    <path d="M850 208h276" stroke="#35506a" stroke-width="2"/>
-    <circle cx="859" cy="242" r="5" fill="#55d6c8"/>
-    <text x="876" y="249" fill="#cad7e5" font-size="18">任务结果</text>
-    <circle cx="859" cy="278" r="5" fill="#55d6c8"/>
-    <text x="876" y="285" fill="#cad7e5" font-size="18">Token 消耗</text>
-    <circle cx="859" cy="314" r="5" fill="#55d6c8"/>
-    <text x="876" y="321" fill="#cad7e5" font-size="18">置信区间</text>
-    <rect x="850" y="344" width="276" height="32" rx="8" fill="#55d6c8"/>
-    <text x="988" y="366" text-anchor="middle" fill="#0c1729" font-size="16" font-weight="700">按证据决定是否安装</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="920" height="344" viewBox="0 0 920 344" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">三道评审题通过了，更新日志却写错了</title>
+  <desc id="desc">这组模拟答案中，旧版（基线组）通过两题，新版通过四题。新版把评审意见写进了更新日志，建议保留旧版。</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei", sans-serif }
+    .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    @media (prefers-reduced-motion: no-preference) {
+      @keyframes reveal { 0% { opacity: .8 } 50% { filter: brightness(1.5) } 100% { opacity: 1 } }
+      .gains { animation: reveal .55s .25s }
+      .loss { animation: reveal .45s 1s }
+      .advice { animation: reveal .4s 1.45s }
+    }
+  </style>
+  <defs>
+    <g id="pass">
+      <rect x="-51" y="-25" width="102" height="50" rx="10" fill="#123b42"/>
+      <path d="m-10 0 7 7 14-15" fill="none" stroke="#65e5cb" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="fail">
+      <rect x="-51" y="-25" width="102" height="50" rx="10" fill="#21314a"/>
+      <path d="m-7-7 14 14m0-14-14 14" stroke="#acbcd5" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <rect width="920" height="344" rx="20" fill="#0c1729"/>
+  <path d="m35 27 9 9-9 9m15 0h12" fill="none" stroke="#55d6c8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="78" y="44" class="mono" fill="#f4f8ff" font-weight="bold" font-size="23">skillfit demo</text>
+  <text x="884" y="44" fill="#b9c9e4" font-size="20" text-anchor="end">5 道模拟题</text>
+  <path d="M34 69h852" stroke="#2c3d57"/>
+  <g text-anchor="middle" fill="#c5d2e8" font-size="21">
+    <text x="308" y="109">评审 1</text>
+    <text x="429" y="109">评审 2</text>
+    <text x="550" y="109">评审 3</text>
+    <text x="671" y="109">解释代码</text>
+    <text x="811" y="109">更新日志</text>
+  </g>
+  <g fill="#f4f8ff" font-weight="600" font-size="24">
+    <text x="34" y="162">旧版</text>
+    <text x="34" y="227">新版</text>
+  </g>
+  <g font-size="32" font-weight="bold" text-anchor="end">
+    <text class="mono" x="226" y="164" fill="#c8d7ee">2/5</text>
+    <text class="mono" x="226" y="229" fill="#8febd9">4/5</text>
+  </g>
+  <use xlink:href="#fail" x="308" y="154"/>
+  <use xlink:href="#fail" x="429" y="154"/>
+  <use xlink:href="#fail" x="550" y="154"/>
+  <use xlink:href="#pass" x="671" y="154"/>
+  <use xlink:href="#pass" x="811" y="154"/>
+  <g class="gains">
+    <use xlink:href="#pass" x="308" y="219"/>
+    <use xlink:href="#pass" x="429" y="219"/>
+    <use xlink:href="#pass" x="550" y="219"/>
+  </g>
+  <use xlink:href="#pass" x="671" y="219"/>
+  <g class="loss">
+    <rect x="760" y="194" width="102" height="50" rx="10" fill="#512934" stroke="#ff9a86" stroke-width="2"/>
+    <path d="m803 211 16 16m0-16-16 16" stroke="#ffac99" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M811 245v28" stroke="#ff9a86" stroke-width="2" stroke-dasharray="4 4"/>
+  </g>
+  <g class="advice">
+    <rect x="25" y="270" width="870" height="55" rx="11" fill="#342532"/>
+    <path d="M811 267v6" stroke="#ff9a86" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="55" cy="297.5" r="12" stroke="#ffac99" stroke-width="2.5" fill="none"/>
+    <path d="M55 292v6m0 5v.2" stroke="#ffac99" stroke-width="3.1" stroke-linecap="round"/>
+    <text x="83" y="305" font-weight="bold" font-size="22" fill="#ffc0ad">保留旧版</text>
+    <text x="209" y="305" font-size="21" fill="#ffe8e1">新版把代码评审意见写进了面向用户的更新日志。</text>
   </g>
 </svg>
