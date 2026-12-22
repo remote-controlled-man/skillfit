@@ -1,29 +1,23 @@
-# Documentation
+# skillfit documentation
 
-## Choose your build
+## Compare two versions of a Skill
 
-These pages target **0.19.1** and the reviewed source. Source guides use
-Node >=22, `npm run build` and `node dist/cli.js`. The pinned
-`npx skillfit@0.19.1` commands name the version these pages describe; the registry
-is the source of truth for what is currently published. Superseded releases keep
-their own documentation: see the
-[0.13.1 documentation](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
-and its [publication record](https://github.com/remote-controlled-man/skillfit/blob/3a3ff415ccef1a3a45d1e2d2cc00d903ab7db850/docs/releases/0.13.1.md).
-The standalone driver and pinned README source example use the
-[reviewed source snapshot](https://github.com/remote-controlled-man/skillfit/tree/e039e5ed4a24fd6814ea77538a07df77fa195c50),
-which includes the improved local task preview.
-The snapshot builds as 0.19.0 and contains the changes targeted for 0.19.1.
-Use this source snapshot to try the features while checking package availability
-on npm.
+| Start with | Next step | Model calls |
+| --- | --- | --- |
+| No Skill yet | [Run the simulated demo](../README.md#try-the-offline-demo) and inspect the failed check | None |
+| Two versions of the same `SKILL.md` | [Preview one task](../README.md#preview-one-task-with-your-skill) with `compare` | None |
+| A bug fix with a regression test | [Create a reusable comparison](reference/eval-component.md#prepare-a-first-revision-comparison) with `eval --prepare` | None during preparation |
+| A task and a budget | [Review the plan](guides/experiment-workflow.md#plan-before-spending) and decide whether to run it | Only when you execute the evaluation |
+| A saved report | [Find regressions and costs](reference/evaluation-reports.md#human-comparison-summary) and [check the adoption criteria](reference/eval-component.md#adoption-policy) | None |
 
-## Find your task
+## Guides and reference
 
 | Reader goal | Start here |
 | --- | --- |
-| See a simulated regression and open its evidence | [Offline demo](../README.md#try-the-offline-demo) |
-| Preview one task with two versions of your Skill | [Compare revisions](../README.md#preview-one-task-with-your-skill) |
 | Learn the complete workflow without model spending | [First evaluation](guides/first-real-eval.md) |
 | Prepare and validate your own cases | [Bench authoring](guides/bench-authoring.md) |
+| Compare project rules or MCP settings | [Configuration experiments](guides/experiment-workflow.md#rules-and-mcp-overlays) |
+| Check whether the agent completed a required step | [Workflow acceptance](reference/evaluation-reports.md#workflow-acceptance) |
 | Reuse a saved OCR run | [Import and replay the case](guides/bench-authoring.md#draft-a-bench-from-an-ocr-workspace-archive) or [compare project rules](guides/experiment-workflow.md#compare-project-rules-with-an-imported-ocr-bench) |
 | Plan/run an experiment, handle stops and retain/clean outputs | [Evaluation workflow](guides/experiment-workflow.md) |
 | Select Skills or move a Codex/Kimi configuration | [Agent configuration](guides/selectable-codex.md) |
@@ -34,10 +28,22 @@ on npm.
 | Change the code or understand module owners | [Architecture](maintainers/architecture.md) |
 | Prepare a software publication | [Release procedure](maintainers/releases.md) |
 
-CLI `--help` owns flags; [Bench format](../benches/README.md) owns task files and
-claims. JSON schemas, executable examples and SVG assets remain under `schemas/`,
-`examples/` and `assets/`. See [GitHub Issues](https://github.com/remote-controlled-man/skillfit/issues)
-for public work.
+## Choose your build
+
+Use Node.js 22 or later. The examples here target [skillfit 0.19.1 on npm](https://www.npmjs.com/package/skillfit).
+Run `npx skillfit@0.19.1 --help` to see the commands available in that package.
+
+Source guides use `npm run build` and `node dist/cli.js`. The standalone driver and
+the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/e039e5ed4a24fd6814ea77538a07df77fa195c50).
+It includes the improved local task preview and reports 0.19.0 because it predates the version bump.
+
+For an older release, use its matching documentation, such as the
+[0.13.1 guide](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
+and [publication record](https://github.com/remote-controlled-man/skillfit/blob/3a3ff415ccef1a3a45d1e2d2cc00d903ab7db850/docs/releases/0.13.1.md).
+
+## Project resources
+
+[Bench format](../benches/README.md) · [JSON schemas](schemas/) · [Examples](examples/) · [GitHub Issues](https://github.com/remote-controlled-man/skillfit/issues)
 
 Retired pages, research files and earlier layouts stay in Git history:
 [documentation snapshot](https://github.com/remote-controlled-man/skillfit/tree/5696bfa32cf28a5fc11d8d5da237f5d070a3cf17/docs),
