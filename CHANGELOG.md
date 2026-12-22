@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.19.1 — Read local tasks and pass criteria in compare
+
+- Fix local bench previews that showed only a prompt path and a generic pass
+  message. The menu shows a short excerpt. Pick a task to see its request,
+  explicit acceptance criteria and what the verifier grades.
+- Show the expected workflow and capture status separately. For imported OCR
+  tasks, the preview distinguishes a functional command check from a test result.
+  The dry-run still makes zero model calls and leaves the JSON plan unchanged.
+
 ## 0.19.0 — Preview a Skill revision on one task
 
 - Follow the offline demo with `skillfit compare ./skill-old ./skill-new`.
