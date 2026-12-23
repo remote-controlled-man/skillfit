@@ -2,10 +2,12 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { stripVTControlCharacters } from "node:util";
+import { getAgent } from "../agents/matrix.js";
 import { resolveBenchDir } from "../bench/location.js";
 import { loadBench } from "../bench/read.js";
 import { plannedEvalResult, prepareEvaluation } from "../evaluation/application/planning.js";
 import { inspectSkillRevisions } from "../evaluation/application/preparation.js";
+import { collectInstalledSkillTarget } from "../resources/installed-skill.js";
 import { packagePath } from "../shared/package-root.js";
 import { CLI_COMMAND } from "./definition.js";
 import { functionalPreflight } from "./eval-display.js";
@@ -17,7 +19,7 @@ const guides = new Map<string, [string, string]>([
     "review-r1",
     [
       "Review a pricing change against its spec",
-      "Find all 3 seeded defects with evidence and avoid both known false positives.",
+      "Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style or the percentOff calculation.",
     ],
   ],
   [
@@ -147,9 +149,11 @@ function choicesFor(bench?: string) {
   });
 }
 
-async function choose(choices: ReturnType<typeof choicesFor>) {
+async function choose(choices: ReturnType<typeof choicesFor>, revisions: boolean) {
   const menu = [
-    "Pick one task that matches your Skill. Preview only, 0 model calls.",
+    revisions
+      ? "Pick one task for both Skill versions. Preview only, 0 model calls."
+      : "Pick one task to compare without and with your Skill. Preview only, 0 model calls.",
     ...choices.flatMap(({ group, id, guide, prompt, dir }, index) => [
       ...(group !== choices[index - 1]?.group ? [group] : []),
       `  ${String(index + 1).padStart(2)}  ${id.padEnd(17)} ${guide?.[0] ?? requestPreview(dir, prompt, 80).request}`,
@@ -191,25 +195,45 @@ function argument(value: string): string {
   return `'${path.replaceAll("'", process.platform === "win32" ? "''" : "'\\''")}'`;
 }
 
+// Keep the failed profile visible. A retry is an explicit, separate preview.
+function profileRetry(agent: string, command: string): string[] {
+  const override = getAgent(agent).skills.userHomeOverride?.env;
+  const windows = process.platform === "win32";
+  const vars = [windows ? "USERPROFILE" : "HOME", ...(override ? [override] : [])];
+  const next = `Next         Use a clean profile (${vars.join(" and ")}) for both groups. Check login there before a live run.`;
+  if (windows) return [next, `In that profile: ${command}`];
+  const prefix = vars.map((v) => `${v}="$skillfit_home"`).join(" ");
+  return [
+    next,
+    "             To preview in a fresh temporary directory, run this in the same shell.",
+    `skillfit_home=$(mktemp -d) && ${prefix} ${command}`,
+    `             Prefix the next eval command with ${prefix}`,
+  ];
+}
+
 export async function runCompare(
-  old: string,
+  old: string | undefined,
   candidate: string,
   taskId: string | undefined,
   options: { bench?: string; agent?: string; json?: boolean },
 ): Promise<string> {
   if (options.json && !taskId) throw new Error("compare --json requires one --task <id>.");
   for (const [label, path] of [
-    ["Old", old],
-    ["New", candidate],
+    ["Old Skill", old],
+    [old ? "New Skill" : "Skill", candidate],
   ] as const) {
+    if (path === undefined) continue;
     if (!existsSync(join(path, "SKILL.md")))
-      throw new Error(
-        `${label} Skill needs a directory containing SKILL.md. Check the path ${path}.`,
-      );
+      throw new Error(`${label} needs a directory containing SKILL.md. Check the path ${path}.`);
   }
-  if (!taskId) inspectSkillRevisions(old, candidate);
+  if (!taskId) {
+    if (old) inspectSkillRevisions(old, candidate);
+    else collectInstalledSkillTarget(candidate);
+  }
   const choices = choicesFor(options.bench);
-  const choice = taskId ? choices.find((entry) => entry.id === taskId) : await choose(choices);
+  const choice = taskId
+    ? choices.find((entry) => entry.id === taskId)
+    : await choose(choices, !!old);
   if (!choice)
     throw new Error(
       `Unknown task "${taskId}". Choose one of: ${choices.map((c) => c.id).join(", ")}`,
@@ -246,21 +270,35 @@ export async function runCompare(
       : `The verifier checks the ${files ? "final workspace" : "final answer (_output.md)"} and must exit 0.`);
   const blocked =
     p.agentPreflight.status === "blocked" || scopeBlocked || workflow?.capture === "unavailable";
+  const conflict = p.agentPreflight.checks.find(
+    (c) => c.code === "GLOBAL_SKILL_CONFLICT" && c.status === "FAIL",
+  );
   // eval lets local directories shadow bare bench names. Preserve the previewed source.
   const bench =
     bundled.includes(choice.group) && existsSync(choice.group) ? choice.dir : choice.group;
   const judgeEnabled = !["", "0", "false"].includes(process.env.SKILLFIT_JUDGE ?? "");
+  const selection = `--task ${task.id} --agent ${agent}`;
   const next = [
-    `${CLI_COMMAND} eval ${argument(candidate)} --baseline-skill ${argument(old)} --mode installed`,
-    `--bench ${argument(bench)} --task ${task.id} --agent ${agent}`,
+    `${CLI_COMMAND} eval ${argument(candidate)}`,
+    ...(old ? [`--baseline-skill ${argument(old)}`] : []),
+    "--mode installed",
+    `--bench ${argument(bench)} ${selection}`,
     `--trials ${p.trials} --max-calls ${p.maxCalls} --pair-order ${p.pairOrder} --dry-run`,
   ].join(" ");
   return [
     "Skillfit compare  ·  dry-run only  ·  0 model calls",
-    `Old          ${old}  (${p.baseline!.sha256.slice(0, 12)})`,
-    `New          ${candidate}  (${p.target.sha256.slice(0, 12)})`,
-    `Plan         Install ${p.target.name} separately for ${agent}, same prompt and files`,
-    `Calls        Old ${p.trials} + new ${p.trials} = ${p.plannedCalls} agent calls, ceiling ${p.maxCalls}, judge off`,
+    ...(p.baseline
+      ? [
+          `Old          ${old}  (${p.baseline.sha256.slice(0, 12)})`,
+          `New          ${candidate}  (${p.target.sha256.slice(0, 12)})`,
+          `Plan         Install ${p.target.name} separately for ${agent}, same prompt and files`,
+        ]
+      : [
+          `Skill        ${candidate}  (${p.target.sha256.slice(0, 12)})`,
+          `Plan         ${agent} without and with ${p.target.name}, same prompt and files`,
+        ]),
+    `Calls        ${p.baseline ? "Old" : "Without"} ${p.trials} + ${p.baseline ? "new" : "with"} ${p.trials} = ${p.plannedCalls} agent calls, ceiling ${p.maxCalls}, judge off`,
+    "Live runs    Tokens and cost are uncapped.",
     "",
     `Task         ${p.bench.name} / ${task.id}  ·  ${choice.guide?.[0] ?? (files ? "File changes" : "Written answer")}`,
     ...(local ? [`Request      ${local.request}`] : []),
@@ -290,7 +328,9 @@ export async function runCompare(
             ? [`Rubric       ${join(p.bench.dir, task.rubric)} (reference only, judge off)`]
             : []),
         ]),
-    "             No verifier ran. One pair cannot justify an upgrade.",
+    p.baseline
+      ? "             No verifier ran. One pair cannot justify an upgrade."
+      : "             No verifier ran. One pair can only show what happened on this task.",
     "",
     `Environment  ${blocked ? "BLOCKED" : "Offline checks passed"} · login unknown (check separately)`,
     ...(scopeBlocked
@@ -298,15 +338,25 @@ export async function runCompare(
       : []),
     ...p.agentPreflight.checks
       .filter((c) => c.status === "FAIL" || (c.status === "UNKNOWN" && c.code !== "AUTHENTICATION"))
-      .map((c) =>
-        [`[${c.status}]`, c.message, ...c.paths, c.remediation].filter(Boolean).join(" "),
+      .flatMap((c) =>
+        c === conflict
+          ? [
+              "[FAIL] Both groups could load a global copy of this Skill. No global Skill was changed.",
+              ...c.paths.map((path) => `       ${path}`),
+            ]
+          : [[`[${c.status}]`, c.message, ...c.paths, c.remediation].filter(Boolean).join(" ")],
       ),
-    ...(blocked
-      ? ["Next         Resolve the blockers and repeat this preview."]
-      : [
-          ...(judgeEnabled ? ["Set SKILLFIT_JUDGE=0 for the same two-call plan in eval."] : []),
-          "Full preview (still offline)",
-          judgeEnabled && process.platform !== "win32" ? `SKILLFIT_JUDGE=0 ${next}` : next,
-        ]),
+    ...(conflict
+      ? profileRetry(
+          agent,
+          `${CLI_COMMAND} compare ${old ? argument(old) + " " : ""}${argument(candidate)} --bench ${argument(choice.group)} ${selection} --dry-run`,
+        )
+      : blocked
+        ? ["Next         Resolve the blockers and repeat this preview."]
+        : [
+            ...(judgeEnabled ? ["Set SKILLFIT_JUDGE=0 for the same two-call plan in eval."] : []),
+            "Full preview (still offline)",
+            judgeEnabled && process.platform !== "win32" ? `SKILLFIT_JUDGE=0 ${next}` : next,
+          ]),
   ].join("\n");
 }

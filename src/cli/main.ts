@@ -99,14 +99,15 @@ async function main(): Promise<void> {
           `--${flag} is unsupported by compare. This command only previews one pair.`,
         );
     }
-    const [, old, candidate] = positionals;
-    if (!old || !candidate || positionals.length !== 3)
+    const [, first, second] = positionals;
+    if (!first || second === "" || positionals.length > 3)
       throw new Error(
-        "Usage: skillfit compare <old-skill> <new-skill> [--bench <dir>] [--task <id>]",
+        "Usage: skillfit compare [<old-skill>] <skill> [--bench <dir>] [--task <id>]",
       );
     if (values.task && (values.task.length !== 1 || !values.task[0]))
       throw new Error("Select exactly one --task <id>.");
-    console.log(await runCompare(old, candidate, values.task?.[0], values));
+    const old = second === undefined ? undefined : first;
+    console.log(await runCompare(old, second ?? first, values.task?.[0], values));
     return;
   }
   if (command === "demo") {

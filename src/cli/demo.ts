@@ -61,7 +61,8 @@ export async function runDemo(): Promise<string> {
     `Quality evidence is ${statisticalVerdict}. These answers are simulated.`,
     "",
     `Full report  ${relative(process.cwd(), path)}`,
-    `Next         ${CLI_COMMAND} compare ./skill-old ./skill-new`,
-    "             Substitute your two Skill directories to preview one task offline.",
+    "Next         Preview one task offline with your own Skill directories",
+    `One Skill    ${CLI_COMMAND} compare ./my-skill`,
+    `Two versions ${CLI_COMMAND} compare ./skill-old ./skill-new`,
   ].join("\n");
 }

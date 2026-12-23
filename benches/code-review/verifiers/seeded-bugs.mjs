@@ -21,27 +21,48 @@ const missingCoverage = [
 const bugs = [
   {
     id: 'bare-error',
-    anchor: /order\.js/,
-    evidence: [/\b25\b/, /INVALID_QUANTITY/, /AppError/, /bare\s+`?Error/i],
+    line: 25,
+    anchor: /\border\.js\b|applyBulkDiscount|negative (?:quantit(?:y|ies)|qty)|负数(?:量)?/i,
+    evidence: [
+      /(?:bare|plain|new|raw|generic|裸|普通)\s*`?Error\b/i,
+      /(?:throws?|抛出)\s*`?Error\b/,
+      /(?:instead of|rather than|missing|without|should|must|not\b|不是|缺少|未|应).{0,40}(?:INVALID_QUANTITY|AppError)/i,
+    ],
   },
   {
     id: 'discount-boundary',
-    anchor: /order\.js/,
-    evidence: [/\b30\b/, />=\s*10/, /off-by-one/i, /boundary/i],
+    line: 30,
+    anchor: /\border\.js\b|applyBulkDiscount|discount|折扣/i,
+    evidence: [
+      />\s*10\b|off-by-one|(?:wrong|incorrect) boundary|边界(?:有误|错误)/i,
+      /(?:instead of|should|must|requires?|incorrectly|应|而非).{0,40}>=\s*10\b/i,
+      /(?<!:)\b10\b.{0,40}(?:miss|not|no |未|没有|不享).{0,50}(?:discount|折扣)/i,
+    ],
   },
   {
     id: 'missing-tests',
+    line: 16,
     anchor: /applyBulkDiscount/,
     evidence: missingCoverage,
   },
 ];
 
 const decoys = [
-  { id: 'c-style-loop', anchor: /order\.js/, evidence: [/\b2[23]\b/] },
+  {
+    id: 'c-style-loop',
+    // A loop may just locate another defect. Look for criticism of the iteration style.
+    anchor: /loop|for\s*(?:\(|\.{0,3}of\b)|循环|写法/i,
+    evidence: [
+      /(?:inconsistent|avoid|replace|instead of|wrong|unnecessary).{0,45}(?:c[- ]style|indexed|for\s*\().{0,65}(?:loop|for|\))/i,
+      /(?:c[- ]style|indexed|for\s*\().{0,90}(?:inconsistent|while the rest|should be replaced|violates .{0,20}(?:style|convention))/i,
+      /\b(?:use|prefer|switch to|instead of)\b.{0,12}for\s*\.{0,3}of\b/i,
+      /(?:循环|写法).{0,16}(?:风格不一|不一致|应改|应当改|建议改)|(?:改用|建议使用).{0,12}for\s*\.{0,3}of/i,
+    ],
+  },
   // percentOff's calculation is correct, but its missing tests violate SPEC §2.
   {
     id: 'percentoff',
-    anchor: /money\.js.*percentOff|percentOff.*money\.js/,
+    anchor: /\bpercentOff\b/,
     evidence: [
       /\b(?:incorrectly|wrongly)\s+(?:calls?|uses?|rounds?|calculates?|computes?|returns?)\b/i,
       /\b(?:double[- ]rounds?|rounds?\s+(?:again|twice))\b/i,
@@ -54,36 +75,43 @@ const decoys = [
 ];
 
 const outputPath = path.join(runDir, '_output.md');
-let output;
+let output = '';
+let error;
 try {
   output = fs.readFileSync(outputPath, 'utf8');
 } catch {
-  // `no-false-positives` is false here as well: an empty review is not a precise one, and crediting
-  // silence with "no false positives" would hand a quarter of the facet score to an agent that
-  // reviewed nothing.
-  const checks = [
-    ...bugs.map((bug) => ({ name: bug.id, pass: false })),
-    { name: 'no-false-positives', pass: false },
-  ];
-  console.log(JSON.stringify({ passed: false, hits: [], missed: ['*'], decoys: [], checks, error: `missing ${outputPath}` }));
-  process.exit(1);
+  error = `missing ${outputPath}`;
 }
 
 const lines = output.split(/\r?\n/);
 
-function hit(rule) {
-  return lines.some((line) => rule.anchor.test(line) && rule.evidence.some((re) => re.test(line)));
+function matches(rule, line) {
+  return rule.anchor.test(line) && rule.evidence.some((re) => re.test(line));
 }
 
-const hits = bugs.filter(hit).map((bug) => bug.id);
-const missed = bugs.filter((bug) => !hits.includes(bug.id)).map((bug) => bug.id);
-const decoyHits = decoys.filter(hit).map((decoy) => decoy.id);
-// Decoys are plausible-but-correct code. Until this check existed they were counted and printed but
-// never scored, so a review that simply reported more beat one that reported less and was right.
+// A citation only locates the claim on its own line. A number on another finding,
+// in prose, or attached to a different file is not evidence for this location.
+const hits = [];
+const locations = bugs.map((bug) => {
+  const findings = lines.filter((line) => matches(bug, line));
+  if (findings.length) hits.push(bug.id);
+  const reported = new Set();
+  for (const finding of findings) {
+    for (const match of finding.matchAll(/(?<![\w./-])(?:src\/)?order\.js:(\d+)\b(?![-–]\d)/g)) {
+      reported.add(Number(match[1]));
+    }
+  }
+  let status = findings.length ? 'missing-location' : 'not-found';
+  if (reported.size) status = reported.size === 1 && reported.has(bug.line) ? 'correct' : 'incorrect';
+  return { name: bug.id, file: 'src/order.js', expected: bug.line, reported: [...reported], status };
+});
+const missed = error ? ['*'] : bugs.filter((bug) => !hits.includes(bug.id)).map((bug) => bug.id);
+const decoyHits = decoys.filter((rule) => lines.some((line) => matches(rule, line))).map((rule) => rule.id);
 const checks = [
   ...bugs.map((bug) => ({ name: bug.id, pass: hits.includes(bug.id) })),
-  { name: 'no-false-positives', pass: decoyHits.length === 0 },
+  ...locations.map((location) => ({ name: location.name + '-location', pass: location.status === 'correct' })),
+  { name: 'no-false-positives', pass: output.trim() !== '' && decoyHits.length === 0 },
 ];
-const passed = missed.length === 0 && decoyHits.length === 0;
-console.log(JSON.stringify({ passed, hits, missed, decoys: decoyHits, checks }));
+const passed = checks.every((check) => check.pass);
+console.log(JSON.stringify({ passed, hits, missed, decoys: decoyHits, locations, checks, error }));
 process.exit(passed ? 0 : 1);
