@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.21.0 — Choose what a Skill comparison measures
+
+- Use `compare --goal auto` (default) to check spontaneous reads, `explicit` to
+  give both groups the same request to use the Skill if available, or
+  `workflow` to compare outcomes in a shared project context.
+- Installed Codex comparisons request the same plugin restrictions in both
+  groups. Check the report for differences in available Skills and plugins
+  that limit attribution. The preview also flags missing sibling Skills.
+- Read diagnostics can now recognize a Skill returned by a command with an
+  escaped separator. Missing evidence still leaves the read unknown.
+- The `review-r1` grader recognizes more descriptions of the discount boundary
+  and false claims about a missing `roundCents` import. Replaying a saved run
+  keeps its original grading rules.
+
 ## 0.20.0 — Preview one Skill against a run without it
 
 - Run `skillfit compare ./my-skill` to choose a task and preview one run per

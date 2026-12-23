@@ -22,7 +22,7 @@ Run both versions on the same tasks. Compare pass rates, regressions, token use 
 All you need is Node.js 22+. No Skill, API key or agent login. **Zero model calls.**
 
 ```bash
-npx skillfit@0.20.0 demo
+npx skillfit@0.21.0 demo
 ```
 
 <p align="center">
@@ -69,7 +69,7 @@ Each run creates a new `runs/demo-…/report.md`. Find `summarize-s1` under **Ru
 **One Skill.** Choose a task to compare runs without and with the Skill. Point to the directory containing `SKILL.md`.
 
 ```bash
-npx skillfit@0.20.0 compare ./my-skill
+npx skillfit@0.21.0 compare ./my-skill
 ```
 
 If a global copy could reach both groups, [retry in a separate profile](docs/guides/experiment-workflow.md#preview-one-skill).
@@ -77,7 +77,7 @@ If a global copy could reach both groups, [retry in a separate profile](docs/gui
 **Two versions.** Point to two complete Skill directories, **old first**. Both `SKILL.md` files must declare the same `name` and the directories must differ.
 
 ```bash
-npx skillfit@0.20.0 compare ./skill-old ./skill-new
+npx skillfit@0.21.0 compare ./skill-old ./skill-new
 ```
 
 Pick a task or add [`--bench ./my-bench`](docs/guides/bench-authoring.md) to use your own. **`compare` only previews.** It makes zero model calls and writes no results.
@@ -105,7 +105,7 @@ Task         code-review / review-r1  ·  Review a pricing change against its sp
 Pass         Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style, the percentOff calculation, or the roundCents import.
 ```
 
-Codex is the default. Switch [agents](docs/guides/experiment-workflow.md#executor-capabilities) with `--agent claude-code` or `--agent kimi-code`. If you use `npx`, replace `skillfit` with `npx skillfit@0.20.0` in the printed commands.
+Codex is the default. Switch [agents](docs/guides/experiment-workflow.md#executor-capabilities) with `--agent claude-code` or `--agent kimi-code`. If you use `npx`, replace `skillfit` with `npx skillfit@0.21.0` in the printed commands.
 
 </details>
 
@@ -115,19 +115,19 @@ Codex is the default. Switch [agents](docs/guides/experiment-workflow.md#executo
 Put the original request in `issue.md`. Set `fix_sha` to a commit in `./project` that includes the fix and its regression tests. In `eval`, the new Skill comes first and `--baseline-skill` names the old one.
 
 ```bash
-npx skillfit@0.20.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
+npx skillfit@0.21.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
 ```
 
 Review the files and [local checks](docs/reference/eval-component.md#prepare-a-first-revision-comparison). Replace `--dry-run` with `--yes` to create a new workspace and run the checks (default `node --test`). Then preview the pair.
 
 ```bash
-npx skillfit@0.20.0 eval --request ./comparison/request.json --dry-run
+npx skillfit@0.21.0 eval --request ./comparison/request.json --dry-run
 ```
 
 The preview makes no model calls. After you [confirm and run the evaluation](docs/guides/experiment-workflow.md#plan-before-spending), open the report.
 
 ```bash
-npx skillfit@0.20.0 report eval ./comparison/runs/revision-001
+npx skillfit@0.21.0 report eval ./comparison/runs/revision-001
 ```
 
 </details>
@@ -167,12 +167,12 @@ One pair can expose a regression. A [recommendation to upgrade](docs/reference/e
 <details>
 <summary>Build from source and open a sample report</summary>
 
-This [pinned snapshot](docs/README.md#choose-your-build) includes the single-Skill preview and reports version 0.19.1. Run the source examples below from the built checkout.
+This [pinned snapshot](docs/README.md#choose-your-build) includes all three comparison goals and reports version 0.20.0. Run the source examples below from the built checkout.
 
 ```bash
 git clone https://github.com/remote-controlled-man/skillfit.git
 cd skillfit
-git switch --detach 181fd0d312dbc1375a82c21eb3b382beb1e6cdf9
+git switch --detach 99df01065beea9f122a7f2a1efa3a5a1aab2690a
 npm ci
 npm run build
 node dist/cli.js --help

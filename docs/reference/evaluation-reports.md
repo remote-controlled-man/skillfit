@@ -148,7 +148,7 @@ or adoption policy. A read trace is separate evidence from catalog discovery
 and workflow execution. Without the required sealed records, per-trial
 diagnostics are unavailable.
 
-In this checkout, verified installed comparisons with a recorded
+Starting in 0.21.0, verified installed comparisons with a recorded
 [goal](../guides/experiment-workflow.md#choose-the-question) expose it as
 `evidence.skillGoal`. The summary counts reads in the installed arms (both
 arms for revisions). An explicit request is checked against the saved prompts
