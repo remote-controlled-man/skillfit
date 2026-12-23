@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 import { getAgent } from "../agents/matrix.js";
@@ -452,6 +452,235 @@ test("ordinary and request plans bind the same checks and stale global-readiness
   await assert.rejects(runEvalCli(ordinary, a.plan.sha256), /--plan-sha/);
   assert.equal(f.calls(), 0);
   assert.equal(existsSync(f.base.runsRoot!), false);
+});
+
+test("explicit use sends the same named request to both arms and reports a missing read after replay", async (t) => {
+  const f = setup(t);
+  const prompts: string[] = [];
+  const options: EvalOptions = {
+    ...f.base,
+    mode: "installed",
+    goal: "explicit",
+    executor: {
+      ...f.base.executor!,
+      async run(prompt, dir) {
+        prompts.push(prompt);
+        return { ...(await f.base.executor!.run(prompt, dir)), skillTriggered: false };
+      },
+    },
+  };
+  const preview = await runEvalCli({ ...options, dryRun: true });
+  const request = preview.plan.evaluation.skillComparison?.request;
+  assert.ok(request && request.includes("actual-skill-name") && request.includes("SKILL.md"));
+  await assert.rejects(runEvalCli({ ...options, goal: "auto" }, preview.plan.sha256), /--plan-sha/);
+  assert.equal(prompts.length, 0);
+  const result = await runEvalCli(options, preview.plan.sha256);
+  assert.equal(result.status, "completed");
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0], prompts[1]);
+  assert.ok(prompts[0]!.includes(request));
+  const run = preview.plan.evaluation.outputDir;
+  const lines: string[] = [];
+  await runEvalReport(run, (line) => lines.push(line), { replay: true });
+  assert.match(lines.join("\n"), /Evidence: verified/);
+  assert.match(lines.join("\n"), /Requested use.*0\/1.*read/i);
+  assert.match(lines.join("\n"), /cannot attribute.*Skill body/i);
+});
+
+test("an explicit-use report cannot verify a substituted prompt even if the request was retained", async (t) => {
+  const f = setup(t);
+  const options: EvalOptions = {
+    ...f.base,
+    mode: "installed",
+    goal: "explicit",
+    executor: {
+      ...f.base.executor!,
+      async run(prompt, dir) {
+        writeFileSync(join(dir, "_prompt.txt"), "substitution\n" + prompt);
+        return f.base.executor!.run(prompt, dir);
+      },
+    },
+  };
+  const preview = await runEvalCli({ ...options, dryRun: true });
+  const result = await runEvalCli(options, preview.plan.sha256);
+  assert.ok("evidence" in result);
+  assert.equal(result.evidence.verified, false);
+  assert.match(result.evidence.reasons.join(" "), /prompt.*ledger/i);
+});
+
+test("workflow previews need shared context and preserve fixture rules and companions in both arms", async (t) => {
+  const f = setup(t);
+  const file = join(f.skill, "SKILL.md");
+  const source = readFileSync(file, "utf8") + "Use ../helper/SKILL.md for this task.\n";
+  writeFileSync(file, source);
+  const options: EvalOptions = { ...f.base, mode: "installed", goal: "workflow" };
+  const missing = await runEvalCli({ ...options, dryRun: true });
+  assert.equal(missing.plan.evaluation.agentPreflight.status, "blocked");
+  assert.deepEqual(missing.plan.evaluation.skillComparison?.tasks[0]?.missing, ["helper"]);
+  await assert.rejects(runEvalCli(options, missing.plan.sha256), /shared.*fixture/i);
+  assert.equal(f.calls(), 0);
+  assert.equal(existsSync(f.base.runsRoot!), false);
+  const fixture = join(f.bench, "fixture");
+  const sibling = join(".agents", "skills", "helper");
+  const helper = "---\nname: helper\ndescription: Test helper.\n---\nShared.\n";
+  mkdirSync(join(fixture, sibling), { recursive: true });
+  writeFileSync(join(fixture, sibling, "SKILL.md"), helper);
+  writeFileSync(join(fixture, "AGENTS.md"), "Follow the project checklist.");
+  const preview = await runEvalCli({ ...options, dryRun: true });
+  const plan = preview.plan.evaluation;
+  assert.equal(plan.agentPreflight.status, "ready");
+  assert.deepEqual(plan.skillComparison?.tasks[0], {
+    taskId: "t",
+    rules: ["AGENTS.md"],
+    companions: ["helper"],
+    missing: [],
+  });
+  const result = await runEvalCli(options, preview.plan.sha256);
+  assert.equal(result.status, "completed");
+  assert.equal(f.calls(), 2);
+  const lines: string[] = [];
+  await runEvalReport(plan.outputDir, (line) => lines.push(line), { replay: true });
+  assert.match(lines.join("\n"), /Real workflow.*0\/1 installed.*1 unknown/i);
+  assert.match(lines.join("\n"), /No separate workflow checks/i);
+  for (const arm of ["baseline", "treatment"]) {
+    const root = join(plan.outputDir, "t", arm, "trial-1");
+    assert.equal(readFileSync(join(root, "AGENTS.md"), "utf8"), "Follow the project checklist.");
+    assert.equal(readFileSync(join(root, sibling, "SKILL.md"), "utf8"), helper);
+    assert.equal(
+      existsSync(join(root, ".agents/skills/actual-skill-name/SKILL.md")),
+      arm === "treatment",
+    );
+    assert.doesNotMatch(
+      readFileSync(join(root, "_prompt.txt"), "utf8"),
+      /actual-skill-name|helper\/SKILL/,
+    );
+  }
+  assert.equal(readFileSync(file, "utf8"), source);
+});
+
+test("installed Codex pairs keep 53 newly cached plugin Skills out of both catalogs", (t) => {
+  const f = setup(t);
+  const script = join(f.root, "codex.cjs");
+  const launches = join(f.profile, "launches");
+  const config = join(f.profile, "config.toml");
+  const original = "[features]\nplugins = true\nremote_plugin = true\n";
+  writeFileSync(config, original);
+  writeFileSync(
+    f.binary,
+    process.platform === "win32"
+      ? `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+  );
+  writeFileSync(
+    script,
+    `
+    const fs = require('node:fs'), path = require('node:path'), args = process.argv.slice(2);
+    if (args[0] === '--version') { console.log('synthetic 1.0.0'); process.exit(0); }
+    const home = process.env.CODEX_HOME, log = path.join(home, 'launches');
+    const cwd = process.cwd(), id = require('node:crypto').randomUUID();
+    const installed = fs.existsSync('.agents/skills/actual-skill-name/SKILL.md');
+    const off = key => args.some((arg,i) => arg === '--disable' && args[i+1] === key);
+    const warm = fs.existsSync(log);
+    const extras = warm && !(off('plugins') && off('remote_plugin')) ? 53 : 0;
+    fs.appendFileSync(log, JSON.stringify({args, warm, installed, extras}) + '\\n');
+    const text = [
+      '<skills_instructions>', '## Skills', '### Skill roots',
+      '- \`r0\` = \`/system\`', '- \`r1\` = \`' + cwd + '/.agents/skills\`',
+      '- \`r2\` = \`/home/plugins/cache/market\`', '### Available skills',
+      ...Array.from({length:4}, (_,i) => '- shared'+i+': Builtin (file: r0/shared'+i+'/SKILL.md)'),
+      ...(installed ? ['- actual-skill-name: Project (file: r1/actual-skill-name/SKILL.md)'] : []),
+      ...Array.from({length:extras}, (_,i) => '- extra'+i+': Plugin (file: r2/p'+(i%13)+'/1/skills/s'+i+'/SKILL.md)'),
+      '</skills_instructions>',
+    ].join('\\n');
+    fs.mkdirSync(path.join(home,'sessions'), {recursive:true});
+    fs.writeFileSync(path.join(home,'sessions','rollout-test-'+id+'.jsonl'), [
+      {type:'session_meta', timestamp:new Date().toISOString(), payload:{id,cwd}},
+      {type:'response_item', payload:{type:'message',role:'developer',content:[{type:'input_text',text}]}},
+      {type:'response_item', payload:{type:'message',role:'user',content:[]}},
+    ].map(x => JSON.stringify(x)).join('\\n'));
+    console.log(JSON.stringify({type:'thread.started',thread_id:id}));
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'OK'}}));
+    console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:5,cached_input_tokens:0,output_tokens:1}}));
+  `,
+  );
+  const env = { ...f.env, PATH: f.bin + delimiter + process.env.PATH };
+  const args = [
+    "eval",
+    f.skill,
+    "--bench",
+    f.bench,
+    "--agent",
+    "codex",
+    "--mode",
+    "installed",
+    "--trials",
+    "1",
+    "--max-calls",
+    "2",
+    "--runs-root",
+    f.base.runsRoot!,
+    "--run-group",
+    "pair",
+    "--json",
+  ];
+  const invoke = (...flags: string[]) => {
+    const result = spawnSync(process.execPath, [CLI, ...args, ...flags], {
+      env,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const { plan } = invoke("--dry-run");
+  const check = plan.evaluation.agentPreflight.checks.find(
+    (c: { code: string }) => c.code === "SKILL_ISOLATION",
+  );
+  assert.equal(check.status, "UNKNOWN");
+  assert.match(check.message, /both runs.*plugins/i);
+  for (const mode of ["inject", "trigger"]) {
+    const preview = spawnSync(
+      process.execPath,
+      [CLI, ...args.map((arg) => (arg === "installed" ? mode : arg)), "--dry-run"],
+      {
+        env,
+        encoding: "utf8",
+        timeout: 30000,
+      },
+    );
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.doesNotMatch(preview.stdout, /--disable plugins|SKILL_ISOLATION/);
+  }
+  assert.equal(existsSync(launches), false);
+  const result = invoke("--plan-sha", plan.sha256, "--yes");
+  assert.equal(result.evidence.verified, true);
+  const pair = result.evidence.skillCatalogs[0];
+  assert.deepEqual(result.agentPreflight, plan.evaluation.agentPreflight);
+  assert.deepEqual(pair.otherSkills, { added: 0, removed: 0 });
+  assert.equal(pair.status, "matched");
+  assert.deepEqual([pair.baseline.skills, pair.treatment.skills], [4, 5]);
+  const calls = readFileSync(launches, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    calls.map((c) => [c.warm, c.installed, c.extras]),
+    [
+      [false, false, 0],
+      [true, true, 0],
+    ],
+  );
+  for (const call of calls) {
+    assert.equal(plan.evaluation.executor.detail, "codex: codex " + call.args.join(" "));
+    assert.deepEqual(call.args.slice(-5), [
+      "--disable",
+      "plugins",
+      "--disable",
+      "remote_plugin",
+      "-",
+    ]);
+  }
+  assert.equal(readFileSync(config, "utf8"), original);
 });
 
 test("public CLI previews expose blocked readiness and both human/confirmed JSON execution refuse a missing CLI", (t) => {

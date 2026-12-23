@@ -1,4 +1,4 @@
-import type { ExecutorRunOptions } from "../../agents/contracts.js";
+import type { ExecutorResult, ExecutorRunOptions } from "../../agents/contracts.js";
 import { withSampling } from "../../agents/contracts.js";
 export { withSampling } from "../../agents/contracts.js";
 import {
@@ -83,6 +83,7 @@ export interface ExperimentPlan {
   baselineTarget?: EvaluationTarget;
   inputMode?: InputMode;
   skillInstallDir?: string;
+  skillRequest?: string;
   skillSearchDirs?: readonly string[];
   ocrToolPaths?: Record<string, string>;
   session?: ExperimentSession;
@@ -155,19 +156,23 @@ export async function runTrial(
   // project configuration loader instead of being disclosed in treatment-only prompt text.
   const snapshot = inputMode === "snapshot" ? snapshotRepoFiles(runDir) : "";
   if (!ocr && overlay) applyOverlay(overlay, project);
+  let installedSkillBody: string | undefined;
   if (plan.skillInstallDir) {
     const destination = installedSkillDestination(project, plan.skillInstallDir, target.name);
     if (existsSync(destination))
       throw new Error("Fixture already contains the evaluated Skill: " + destination);
-    if (condition === "treatment" || plan.baselineTarget)
+    if (condition === "treatment" || plan.baselineTarget) {
       installSkillResources(target, project, plan.skillInstallDir);
+      if (executor.describe().triggerDetection?.method === "skill-file-read-command")
+        installedSkillBody = readFileSync(join(destination, "SKILL.md"), "utf8");
+    }
     installNativeDiffTool(project);
   }
   const gitInitialized = ocrTrial?.gitInitialized ?? (await gitInit(runDir));
   throwIfEvaluationInterrupted();
 
   const taskPromptText = readFileSync(join(bench.dir, task.prompt), "utf8");
-  const prompt = ocr
+  const original = ocr
     ? taskPromptText
     : buildTaskPrompt(
         taskPromptText,
@@ -178,6 +183,7 @@ export async function runTrial(
         // stricter prompt isolation used by the original harness.
         { workspace: task.verifierKind === "command" || target.kind !== "skill", inputMode },
       ) + (plan.skillInstallDir ? "\n" + NATIVE_DIFF_GUIDANCE + "\n" : "");
+  const prompt = plan.skillRequest ? original + "\n" + plan.skillRequest + "\n" : original;
   writeFileSync(join(runDir, "_prompt.txt"), prompt, "utf8");
 
   const clock = plan.clock ?? executionClock;
@@ -191,6 +197,7 @@ export async function runTrial(
   let rawOutput: string | null = null;
   let modelIdentity: ModelIdentity | undefined;
   let skillTriggered: boolean | null = null;
+  let skillCatalog: ExecutorResult["skillCatalog"];
   let executorInvoked = false;
   let budgetStop: TrialOutcome["budgetStop"];
   let usageStatus: TrialOutcome["usageStatus"] = "unknown";
@@ -204,13 +211,20 @@ export async function runTrial(
     const result = await executor.run(
       prompt,
       project,
-      localToolPath ? { ...runOptions, pathPrepend: localToolPath } : runOptions,
+      localToolPath || plan.skillInstallDir
+        ? {
+            ...runOptions,
+            ...(localToolPath ? { pathPrepend: localToolPath } : {}),
+            ...(plan.skillInstallDir ? { observeCatalog: true, installedSkillBody } : {}),
+          }
+        : runOptions,
     );
     output = result.output;
     tokens = result.tokens ?? null;
     rawOutput = result.rawOutput ?? null;
     modelIdentity = identityForResult(result, executor.describe());
     skillTriggered = result.skillTriggered ?? null;
+    skillCatalog = result.skillCatalog;
     usageStatus = result.usageStatus ?? "final";
     executionTiming = result.executionTiming ?? null;
     usageEvidence = result.usageEvidence;
@@ -305,7 +319,7 @@ export async function runTrial(
         schemaVersion: 2,
         inputMode,
         ...(plan.skillInstallDir
-          ? { skillDelivery: { mode: "installed", installDir: plan.skillInstallDir } }
+          ? { skillDelivery: { mode: "installed", installDir: plan.skillInstallDir }, skillCatalog }
           : {}),
         ...serializable,
         runGroup: plan.runGroup,

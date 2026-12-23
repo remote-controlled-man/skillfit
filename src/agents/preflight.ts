@@ -101,6 +101,7 @@ export function inspectAgentEnvironment(options: {
   mode: "inject" | "installed" | "trigger";
   target: EvaluationTarget;
   capabilityError?: string;
+  missingWorkflowContext?: string[];
   spendingBudget?: boolean;
   homeDir?: string;
   env?: NodeJS.ProcessEnv;
@@ -232,6 +233,31 @@ export function inspectAgentEnvironment(options: {
     );
 
     if (role.role !== "agent" || options.target.kind !== "skill") continue;
+    if (options.missingWorkflowContext?.length) {
+      add(
+        "SKILL_CONTEXT",
+        "FAIL",
+        `No shared workflow context in the fixture for ${options.missingWorkflowContext.join(", ")}.`,
+        "Use --bench with project rules, companion Skills or workflow checks in the selected task. Keep the target Skill out of the fixture.",
+      );
+    }
+    const disablePlugins =
+      options.mode === "installed" &&
+      !role.injected &&
+      !!role.executor &&
+      !!agent?.headless.streamJson?.installedSkillPluginArgs?.length;
+    if (options.mode === "installed") {
+      add(
+        "SKILL_ISOLATION",
+        "UNKNOWN",
+        disablePlugins
+          ? "Both runs ask the CLI to disable plugins and the remote plugin catalog. Plugin-dependent Skills may lose tools."
+          : "This executor has no verified plugin isolation. The two runs may inherit different Skills and plugins.",
+        disablePlugins
+          ? "Actual catalogs are unknown offline. CLI support, policy and built-in Skills may vary. Compare catalogs in the report."
+          : "Use the same clean profile for both runs. Actual catalogs are unknown offline.",
+      );
+    }
     if (!agent || (role.injected && options.homeDir === undefined)) {
       add(
         "GLOBAL_SKILL_SCAN",
@@ -280,7 +306,9 @@ export function inspectAgentEnvironment(options: {
       unreadable.length ? "UNKNOWN" : "INFO",
       unreadable.length
         ? "Some global Skill entries could not be inspected; absence of contamination is not established."
-        : "Only matrix-listed user/global roots were inspected. Inherited project, plugin and unlisted Skill scopes remain uncontrolled.",
+        : disablePlugins
+          ? "Only matrix-listed user/global roots were inspected. Project rules and unlisted Skills remain inherited."
+          : "Only matrix-listed user/global roots were inspected. Inherited project, plugin and unlisted Skill scopes remain uncontrolled.",
       null,
       unreadable.length ? unreadable : roots,
     );

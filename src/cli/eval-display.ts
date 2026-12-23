@@ -17,6 +17,38 @@ import type { InputMode } from "../evaluation/measurement/paired-contract.js";
 import type { ResolvedEvalInputs } from "../evaluation/application/planning.js";
 import type { EvalPresentation } from "../evaluation/application/evaluation.js";
 
+export const goalDescriptions = {
+  auto: "Automatic activation · Does the original task prompt a Skill read?",
+  explicit: "Requested use · Does asking for the Skill help when a read is confirmed?",
+  workflow: "Real workflow · What changes with the same project rules and companion Skills?",
+};
+
+export function skillComparisonLines(preview: ResolvedEvalInputs["preview"]) {
+  const plan = preview.skillComparison;
+  if (!plan) return [];
+  const lines = [`Goal         ${goalDescriptions[plan.goal]}`];
+  if (plan.request) {
+    lines.push(
+      `Both prompts ${plan.request}`,
+      "Evidence     Check the read trace before interpreting any score difference.",
+    );
+  }
+  for (const task of plan.tasks) {
+    const label = plan.tasks.length > 1 ? task.taskId + " " : "";
+    if (plan.goal === "workflow" || task.companions.length || task.rules.length)
+      lines.push(
+        `Shared       ${label}Project rules: ${task.rules.join(", ") || "none"}. Companion Skills: ${task.companions.join(", ") || "none"}.`,
+      );
+    for (const name of task.missing)
+      lines.push(
+        `[WARN]       ${label}Possible dependency ${name} missing from the shared fixture. Check ${preview.installDir}/${name}/SKILL.md before spending.`,
+      );
+    if (plan.goal === "workflow" && !preview.workflow?.some((row) => row.taskId === task.taskId))
+      lines.push(`Scope        ${label}Task outcomes only. No separate workflow checks declared.`);
+  }
+  return lines;
+}
+
 export const functionalPreflight = {
   "executable-only": "checked executable availability only. Functional result pending.",
   deferred:
@@ -265,6 +297,7 @@ export function evaluationPlanLines(resolved: ResolvedEvalInputs): string[] {
       `Agent deadline: ${executorDeadlineLabel(executorTimeoutSeconds)} per invocation in both arms`,
     );
     if (skillInstallDir) {
+      result.push(...skillComparisonLines(resolved.preview));
       log(
         "Tool     : native untracked-file diff helper in both arms (version 1; environment correction)",
       );
@@ -385,6 +418,7 @@ export function evaluationPresentation(log?: (line: string) => void): EvalPresen
             view,
           ),
         );
+      for (const line of skillComparisonLines(resolved.preview)) output(line);
       output(renderAgentEnvironment(agentPreflight));
     },
     completed: (manifest, resolved) =>

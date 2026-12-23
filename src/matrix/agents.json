@@ -1,7 +1,7 @@
 {
   "$schema": "./agents.schema.json",
   "schemaVersion": 1,
-  "verifiedAt": "2026-12-15T16:18:57Z",
+  "verifiedAt": "2026-12-23T15:54:06Z",
   "agents": [
     {
       "id": "claude-code",
@@ -143,7 +143,9 @@
         "projectTrustConfigArg": "projects.'{workdir}'.trust_level='trusted'",
         "streamJson": {
           "argv": ["codex", "exec", "--json", "--sandbox", "workspace-write", "-"],
-          "wireShape": "codex-items"
+          "wireShape": "codex-items",
+          "installedSkillPluginArgs": ["--disable", "plugins", "--disable", "remote_plugin"],
+          "docs": "https://learn.chatgpt.com/docs/config-file/config-reference"
         },
         "docs": "https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-exec"
       },

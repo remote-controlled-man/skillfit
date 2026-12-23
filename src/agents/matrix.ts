@@ -53,6 +53,8 @@ export interface AgentHeadlessStreamJson {
   modelIdentitySurface?: "claude-assistant";
   argv: string[];
   triggerToolName?: string;
+  /** Disable plugin discovery in both arms of installed Skill comparisons only. */
+  installedSkillPluginArgs?: string[];
   wireShape?: "flat-tool-call" | "content-blocks" | "codex-items";
   docs?: string;
 }

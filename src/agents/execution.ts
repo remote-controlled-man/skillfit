@@ -1,10 +1,22 @@
 import { executorTimeoutMs } from "./timeout.js";
 import { getAgent } from "./matrix.js";
+import { isAbsolute } from "node:path";
 import { ApiExecutor } from "./adapters/api.js";
+import { probeCodexCatalog } from "./adapters/codex-usage.js";
+import type { CatalogLookup } from "./observation/skill-catalog.js";
 import { CliExecutor } from "./adapters/cli.js";
 import { validateSkillInstallDir } from "../resources/installed-skill.js";
 import type { EvaluationTarget } from "../resources/contracts.js";
 import type { Executor } from "./contracts.js";
+
+/** Legacy reports may consult only the active profile, never a recorded home path. */
+export const localSkillCatalog: CatalogLookup = (request) => {
+  const sessions = getAgent("codex").sessions;
+  const root = sessions?.homeOverride && process.env[sessions.homeOverride.env];
+  if (root && !isAbsolute(root)) return;
+  if (sessions) return probeCodexCatalog({ ...request, sessions });
+};
+
 export function resolveExecutor(
   agent: string | undefined,
   target: EvaluationTarget,
@@ -21,6 +33,7 @@ export function resolveExecutor(
         : {}),
       trustProjectConfig:
         target.kind === "mcp" && definition.headless.projectTrustConfigArg !== undefined,
+      installedSkillComparison: installed && target.kind === "skill",
       ...(installed && definition.headless.streamJson ? { triggerSkillName: target.name } : {}),
       ...(installed && installDir
         ? { triggerSkillPaths: [`${validateSkillInstallDir(installDir)}/${target.name}/SKILL.md`] }

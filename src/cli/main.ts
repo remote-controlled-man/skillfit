@@ -20,6 +20,7 @@ import { runBundleExport } from "../composition.js";
 import { runDoctor } from "./doctor.js";
 import { runDemo } from "./demo.js";
 import { runCompare } from "./compare.js";
+import { parseSkillGoal } from "../evaluation/measurement/paired-contract.js";
 import { type EvalOptions } from "./eval.js";
 import { runEvalCli } from "./eval-cli.js";
 import { readComponentJson } from "../shared/read-json.js";
@@ -91,8 +92,11 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
+  if (values.goal !== undefined && command !== "compare" && command !== "eval")
+    throw new Error("--goal applies only to compare and eval --mode installed.");
+  const goal = values.goal === undefined ? undefined : parseSkillGoal(values.goal);
   if (command === "compare") {
-    const allowed = ["agent", "bench", "task", "dry-run", "json"];
+    const allowed = ["agent", "bench", "task", "dry-run", "json", "goal"];
     for (const [flag, value] of Object.entries(values)) {
       if (value !== false && value !== undefined && !allowed.includes(flag))
         throw new Error(
@@ -107,7 +111,7 @@ async function main(): Promise<void> {
     if (values.task && (values.task.length !== 1 || !values.task[0]))
       throw new Error("Select exactly one --task <id>.");
     const old = second === undefined ? undefined : first;
-    console.log(await runCompare(old, second ?? first, values.task?.[0], values));
+    console.log(await runCompare(old, second ?? first, values.task?.[0], { ...values, goal }));
     return;
   }
   if (command === "demo") {
@@ -477,6 +481,7 @@ async function main(): Promise<void> {
           [
             "agent",
             "mode",
+            "goal",
             "baseline-skill",
             "bench",
             "task",
@@ -537,6 +542,7 @@ async function main(): Promise<void> {
         ...common,
         skillPath,
         baselineSkillPath: values["baseline-skill"],
+        goal,
         bench: values.bench,
         taskIds: values.task,
         mode: mode as "inject" | "installed" | "trigger",

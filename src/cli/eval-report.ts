@@ -329,6 +329,84 @@ function workflowEvidence(result: PairedAssessment): string[] {
   ];
 }
 
+type CatalogPair = NonNullable<PairedAssessment["evidence"]["skillCatalogs"]>[number];
+
+export function skillUseSummary(result: Pick<PairedAssessment, "identity" | "evidence">) {
+  const { skillGoal, skillReads, verified } = result.evidence;
+  if (!verified || !skillReads?.length) return;
+  const expected = skillReads.filter((row) => result.identity.baseline || row.arm === "treatment");
+  if (!expected.length) return;
+  const observed = expected.filter((row) => row.status === "observed").length;
+  const unknown = expected.filter((row) => row.status === "unknown").length;
+  const labels = {
+    auto: "Automatic activation",
+    explicit: "Requested use",
+    workflow: "Real workflow",
+  };
+  const label = skillGoal ? labels[skillGoal] : "Installed Skill";
+  const counts = `${observed}/${expected.length} installed runs with a read observed, ${expected.length - observed - unknown} not observed, ${unknown} unknown.`;
+  const limit =
+    observed < expected.length
+      ? " Without confirmed reads, you cannot attribute score changes in those runs to the Skill body."
+      : " A read alone does not prove benefit.";
+  const scope =
+    skillGoal === "workflow" && !result.evidence.workflow?.length
+      ? " No separate workflow checks recorded. Task scores alone cannot confirm the steps ran."
+      : "";
+  return label + " · " + counts + limit + scope;
+}
+
+export function catalogWarning(rows: CatalogPair[] = []): string | undefined {
+  const differences = rows.filter((row) => row.status === "different");
+  const first = differences[0];
+  if (first?.status !== "different") {
+    if (rows.some((row) => row.status === "unknown"))
+      return "Catalog comparison unknown. Check the original native run and CODEX_HOME for matching session evidence.";
+    return;
+  }
+  const { added, removed } = first.otherSkills;
+  const countLabel = (n: number, label: string) => n && `${n} ${label}${n === 1 ? "" : "s"}`;
+  const summary = [
+    countLabel(added, "additional Skill"),
+    countLabel(removed, "missing Skill"),
+    countLabel(first.pluginSources.added, "additional plugin source"),
+    countLabel(first.pluginSources.removed, "missing plugin source"),
+    countLabel(first.changedDescriptions, "changed description"),
+    first.unexpectedTarget &&
+      (first.baseline?.sameNameElsewhere || first.treatment?.sameNameElsewhere
+        ? "a same-name Skill outside the planned location"
+        : "unexpected target visibility"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const count = rows.length > 1 ? ` (${differences.length}/${rows.length} pairs affected)` : "";
+  return `Attribution limited${count} — ${escapeMarkdown(first.taskId)} trial ${first.trial} shows ${summary} in treatment vs baseline. The comparison cannot isolate the Skill's effect.`;
+}
+
+function catalogEvidence(rows: CatalogPair[] = []): string[] {
+  if (!rows.length) return [];
+  const arm = (value: CatalogPair["baseline"]) =>
+    value
+      ? `${value.skills} Skills, ${value.pluginSources} plugin sources, target ${value.target ? "listed" : "absent"}${value.sameNameElsewhere ? ", same name elsewhere" : ""} (${value.source === "receipt" ? "receipt, original" : "local"} session line ${value.line})`
+      : "Unknown (no matching catalog)";
+  return [
+    "## Skill and plugin catalogs",
+    "",
+    "Codex opening catalogs show availability. They do not establish Skill reads or plugin calls. Counts exclude the planned project Skill only in the change columns. Plugin sources come from the listed Skill paths. Local sessions are outside the sealed run.",
+    "",
+    "| Task / trial | Baseline | Treatment | Other Skills | Plugin sources | Attribution check |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...rows.map((row) => {
+      const changes =
+        row.status === "unknown"
+          ? "Unknown | Unknown | Unknown"
+          : `+${row.otherSkills.added} / -${row.otherSkills.removed}${row.changedDescriptions ? ` (${row.changedDescriptions} descriptions changed)` : ""} | +${row.pluginSources.added} / -${row.pluginSources.removed} | ${row.status === "matched" ? "Catalogs match outside target" : "Attribution limited"}`;
+      return `| ${escapeMarkdown(row.taskId)} / ${row.trial} | ${arm(row.baseline)} | ${arm(row.treatment)} | ${changes} |`;
+    }),
+    "",
+  ];
+}
+
 function skillReadEvidence(result: PairedAssessment): string[] {
   const rows = result.evidence.verified ? result.evidence.skillReads : undefined;
   if (!rows?.length) return [];
@@ -474,8 +552,25 @@ function suggestedNextSteps(
     );
   if (workflow.some((pair) => pair.shared === "unknown"))
     actions.push("collect missing workflow evidence for both arms before scheduling more calls.");
+  if (
+    "quality" in result &&
+    result.evidence.skillCatalogs?.some((row) => row.status === "different")
+  )
+    actions.push(
+      "align the Skill and plugin catalogs in both arms and check target visibility before attributing a change to the Skill.",
+    );
   if (hasRegressions)
     actions.push("inspect the regressed tasks and checks before accepting this change.");
+  if (
+    "quality" in result &&
+    result.evidence.skillGoal === "explicit" &&
+    result.evidence.skillReads?.some(
+      (row) => (result.identity.baseline || row.arm === "treatment") && row.status !== "observed",
+    )
+  )
+    actions.push(
+      "check the Skill read evidence and any missing dependencies before interpreting the requested-use comparison.",
+    );
   if (reasons.has("COST_LIMIT_EXCEEDED"))
     actions.push(
       "review all-invocation spending per successful task against the declared cost limits.",
@@ -529,6 +624,10 @@ function comparisonSummary(result: PairedEvaluation, evidencePrefix: string): st
     return lines;
   }
   const hasRegressions = regressions.length > 0 || result.quality.regressedPairs > 0;
+  const warning = catalogWarning(result.evidence.skillCatalogs);
+  if (warning) lines.push(`- **${warning}**`);
+  const use = skillUseSummary(result);
+  if (use) lines.push(`- ${use}`);
   const nextSteps = suggestedNextSteps(result, hasRegressions, workflow);
   const observed = (change: "improved" | "regressed") => {
     const items = tasks.filter((item) => (change === "regressed" ? item.regressed : item.improved));
@@ -610,6 +709,7 @@ function comparisonSummary(result: PairedEvaluation, evidencePrefix: string): st
     lines.push(
       "",
       ...workflowEvidence(result),
+      ...catalogEvidence(result.evidence.skillCatalogs),
       ...skillReadEvidence(result),
       ...comparisonCosts(result),
       ...comparisonEvidence(result, evidencePrefix),

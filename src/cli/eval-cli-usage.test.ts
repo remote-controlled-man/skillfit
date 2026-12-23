@@ -64,6 +64,103 @@ async function setup(t: TestContext) {
   return { root, skill, bench, home, bin, base, limits };
 }
 
+test("installed revisions retain catalog evidence after the isolated Codex profile is gone", async (t) => {
+  const f = await setup(t);
+  const previous = join(f.root, "previous");
+  mkdirSync(previous);
+  writeFileSync(
+    join(previous, "SKILL.md"),
+    "---\nname: ordinary-cost\ndescription: Old.\n---\nPrevious.\n",
+  );
+  const script = join(f.root, "catalog.cjs");
+  const sessions = join(f.home, ".codex", "sessions");
+  const installDir = "./.agents/skills";
+  const skillPath = installDir + "/ordinary-cost/SKILL.md";
+  const read = String.raw`/bin/zsh -lc "cat ${skillPath} && printf '\\n--- end ---\\n'"`;
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(
+    script,
+    `
+    const fs = require("node:fs"), path = require("node:path");
+    const cwd = process.cwd(), arm = path.basename(path.dirname(cwd));
+    const id = require("node:crypto").randomUUID();
+    const version = arm === "treatment" ? "2" : "1";
+    const text = [
+      "<skills_instructions>", "## Skills", "### Skill roots",
+      "- \\\`r0\\\` = \\\`" + cwd + "/.agents/skills\\\`",
+      "- \\\`r1\\\` = \\\`/local/plugins/cache/market\\\`",
+      "### Available skills",
+      "- ordinary-cost: " + arm + " (file: r0/ordinary-cost/SKILL.md)",
+      "- private:example: Sensitive (file: r1/private/" + version + "/skills/example/SKILL.md)",
+      "</skills_instructions>",
+    ].join("\\n");
+    fs.writeFileSync(path.join(${JSON.stringify(sessions)}, "rollout-example-" + id + ".jsonl"), [
+      {type:"session_meta",timestamp:new Date().toISOString(),payload:{id,cwd}},
+      {type:"response_item",payload:{type:"message",role:"developer",content:[{type:"input_text",text}]}},
+      {type:"response_item",payload:{type:"message",role:"user",content:[]}},
+    ].map(row => JSON.stringify(row)).join("\\n"));
+    console.log(JSON.stringify({type:"thread.started",thread_id:id}));
+    console.log(JSON.stringify({type:"item.completed",item:{
+      type:"command_execution", command:${JSON.stringify(read)}, exit_code:0, status:"completed",
+      aggregated_output:fs.readFileSync(${JSON.stringify(skillPath)},"utf8")+"\\n--- end ---\\n"
+    }}));
+    console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"skillfit-ok"}}));
+    console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:5,cached_input_tokens:0,output_tokens:1}}));
+  `,
+  );
+  const executor = new CliExecutor({
+    argv: [process.execPath, script],
+    shell: false,
+    triggerSkillName: "ordinary-cost",
+    triggerSkillPaths: [skillPath],
+    wireShape: "codex-items",
+    sessions: getAgent("codex").sessions,
+    homeDir: f.home,
+  });
+  const logs: string[] = [];
+  const options: EvalOptions = {
+    ...f.base,
+    mode: "installed",
+    skillInstallDir: installDir,
+    baselineSkillPath: previous,
+    executor,
+    sessionOptions: { ...f.base.sessionOptions, versionProbe: () => "synthetic" },
+    log: (line) => logs.push(line),
+  };
+  const preview = await runEvalCli({ ...options, dryRun: true });
+  const result = await runEvalCli(options, preview.plan.sha256);
+  assert.equal(
+    result.status,
+    "completed",
+    "executionError" in result ? String(result.executionError) : "",
+  );
+  rmSync(sessions, { recursive: true });
+  const run = join(f.base.runsRoot!, "ordinary");
+  const report = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL("./main.js", import.meta.url)), "report", "eval", run, "--json"],
+    { encoding: "utf8", env: { ...process.env, CODEX_HOME: join(f.home, ".codex") } },
+  );
+  assert.equal(report.status, 0, report.stderr);
+  const evidence = JSON.parse(report.stdout).evidence;
+  assert.equal(evidence.skillReads.length, 2);
+  for (const read of evidence.skillReads) {
+    assert.equal(read.status, "observed", read.arm);
+    assert.equal(read.diagnostic.status, "observed", read.arm);
+    assert.deepEqual(read.diagnostic.eventLines, [2]);
+  }
+  const pair = evidence.skillCatalogs[0];
+  assert.equal(pair.status, "different");
+  assert.equal(pair.baseline.source, "receipt");
+  assert.equal(pair.unexpectedTarget, false);
+  assert.equal(pair.changedDescriptions, 0);
+  assert.deepEqual(pair.otherSkills, { added: 1, removed: 1 });
+  assert.deepEqual(pair.pluginSources, { added: 1, removed: 1 });
+  const receipt = readFileSync(join(run, "example-task/treatment/trial-1/_result.json"), "utf8");
+  assert.doesNotMatch(receipt, /Sensitive|private:example|plugins\/cache/);
+  assert.match(logs.join("\n"), /Attribution limited/);
+});
+
 for (const tokenOnly of [false, true])
   test(`ordinary paired CLI and judge retain full costs (${tokenOnly ? "Token-only" : "legacy budget"})`, async (t) => {
     const f = await setup(t);

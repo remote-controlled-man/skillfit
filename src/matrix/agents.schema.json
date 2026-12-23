@@ -166,6 +166,11 @@
             "wireShape": { "enum": ["flat-tool-call", "content-blocks", "codex-items"] },
             "modelIdentitySurface": { "enum": ["claude-assistant"] },
             "triggerToolName": { "type": "string" },
+            "installedSkillPluginArgs": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
             "docs": { "type": "string" }
           }
         },

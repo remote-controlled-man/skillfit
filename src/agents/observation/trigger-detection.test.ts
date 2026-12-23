@@ -296,6 +296,46 @@ test("Codex requires complete successful command evidence for && and leaves ambi
   }
 });
 
+test("Codex confirms escaped printf separators only with a successful registered read and its full returned body", () => {
+  const path = ".agents/skills/review/SKILL.md";
+  const body = "---\nname: review\n---\nCheck the public contract.\n";
+  const command = String.raw`/bin/zsh -lc "cat ${path} && printf '\\n--- notes ---\\n' && cat NOTES.md"`;
+  const item = {
+    type: "command_execution",
+    command,
+    status: "completed",
+    exit_code: 0,
+    aggregated_output: body + "\n--- notes ---\nOther instructions.",
+  };
+  const detect = (changes = {}, installedSkillBody: string | undefined = body) =>
+    observe(
+      "codex-items",
+      [{ type: "item.completed", item: { ...item, ...changes } }, { type: "turn.completed" }],
+      true,
+      { installedSkillBody },
+    );
+  assert.deepEqual(detect(), {
+    status: "observed",
+    complete: true,
+    matchedIdentity: "review",
+    eventLines: [2],
+  });
+  for (const changes of [
+    { exit_code: 1 },
+    { status: "failed" },
+    { exit_code: undefined },
+    { aggregated_output: undefined },
+    { aggregated_output: body.slice(0, -4) },
+    { aggregated_output: body.replace("public", "private") },
+    { command: command.replace(path, "other/" + path) },
+    { command: command.replace("cat ", "echo ") },
+    { command: command.replace("cat ", "cd elsewhere && cat ") },
+    { command: command.replace("cat NOTES.md", "cat NOTES.md | head") },
+  ])
+    assert.equal(detect(changes).status, "unknown", JSON.stringify(changes));
+  assert.equal(detect({}, "").status, "unknown");
+});
+
 test("Codex does not infer a Skill read from an explicitly failed standalone command", () => {
   const command = "cat .agents/skills/review/SKILL.md";
   const completed = (outcome: { status?: string; exit_code?: number }) => ({
