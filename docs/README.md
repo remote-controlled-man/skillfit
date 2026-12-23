@@ -5,6 +5,7 @@
 | Start with | Next step | Model calls |
 | --- | --- | --- |
 | No Skill yet | [Run the simulated demo](../README.md#try-the-offline-demo) and inspect the failed check | None |
+| One Skill directory | [Preview a task without and with the Skill](guides/experiment-workflow.md#preview-one-skill) | None |
 | Two versions of the same `SKILL.md` | [Preview one task](../README.md#preview-one-task-with-your-skill) with `compare` | None |
 | A bug fix with a regression test | [Create a reusable comparison](reference/eval-component.md#prepare-a-first-revision-comparison) with `eval --prepare` | None during preparation |
 | A task and a budget | [Review the plan](guides/experiment-workflow.md#plan-before-spending) and decide whether to run it | Only when you execute the evaluation |
@@ -30,12 +31,12 @@
 
 ## Choose your build
 
-Use Node.js 22 or later. The examples here target [skillfit 0.19.1 on npm](https://www.npmjs.com/package/skillfit).
-Run `npx skillfit@0.19.1 --help` to see the commands available in that package.
+Use Node.js 22 or later. The examples here target [skillfit 0.20.0 on npm](https://www.npmjs.com/package/skillfit).
+Run `npx skillfit@0.20.0 --help` to see the commands available in that package.
 
 Source guides use `npm run build` and `node dist/cli.js`. The standalone driver and
-the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/e039e5ed4a24fd6814ea77538a07df77fa195c50).
-It includes the improved local task preview and reports 0.19.0 because it predates the version bump.
+the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/181fd0d312dbc1375a82c21eb3b382beb1e6cdf9).
+It includes the one-Skill preview and revised review grading. It reports 0.19.1 because it predates the version bump.
 
 For an older release, use its matching documentation, such as the
 [0.13.1 guide](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
