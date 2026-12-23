@@ -66,7 +66,9 @@ Each run creates a new `runs/demo-…/report.md`. Find `summarize-s1` under **Ru
 
 ## Preview one task with your Skill
 
-Point to two complete Skill directories, **old first**. Both `SKILL.md` files must declare the same `name` and the directories must differ.
+**One Skill · current source only.** After building, run `node dist/cli.js compare ./my-skill` from the checkout. Point it at the directory containing `SKILL.md`. Choose a bundled task to preview one run without the Skill and one with it. If a global copy could reach both groups, [retry in a separate profile](docs/guides/experiment-workflow.md#preview-one-skill).
+
+**Two versions.** Point to two complete Skill directories, **old first**. Both `SKILL.md` files must declare the same `name` and the directories must differ.
 
 ```bash
 npx skillfit@0.19.1 compare ./skill-old ./skill-new
@@ -75,7 +77,7 @@ npx skillfit@0.19.1 compare ./skill-old ./skill-new
 Pick a task or add [`--bench ./my-bench`](docs/guides/bench-authoring.md) to use your own. **`compare` only previews.** It makes zero model calls and writes no results.
 
 - **What counts as a pass?** Try `review-r1`. A review must identify three defects with evidence and avoid two false positives.
-- **How many calls?** One agent session per version, two total, judge off. There is no token or cost cap.
+- **How many calls?** One agent session per group, two total, judge off. There is no token or cost cap.
 - **Ready to run?** Resolve any `BLOCKED` items and check login separately. The printed `eval` command still uses `--dry-run`. [Review the plan before spending](docs/guides/experiment-workflow.md#plan-before-spending).
 
 <details>

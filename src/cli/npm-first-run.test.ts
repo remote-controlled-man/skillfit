@@ -51,6 +51,26 @@ function revisions(t: TestContext) {
   return { ...fixture, old, args: ["compare", old, fixture.skill] };
 }
 
+test("compare with one Skill plans a capped installed vs no-install pair and no judge", (t) => {
+  const { cwd, skill, invoke } = setup(t);
+  const args = ["compare", skill, "--task", "review-r1"];
+  const result = JSON.parse(invoke([...args, "--json"], 0, true).stdout);
+  const plan = result.plan.evaluation;
+  assert.equal(plan.mode, "installed");
+  assert.equal(plan.inputMode, "workspace");
+  assert.equal(plan.baseline, null);
+  assert.equal(plan.target.sourceDir, skill);
+  assert.deepEqual(plan.bench.taskIds, ["review-r1"]);
+  assert.equal(plan.trials, 1);
+  assert.equal(plan.plannedCalls, 2);
+  assert.equal(plan.maxCalls, 2);
+  assert.equal(plan.judge, null);
+  assert.equal(plan.agentPreflight.status, "blocked");
+  assert.deepEqual(plan.agentPreflight.cost, { modelCalls: 0, cliInvocations: 0 });
+  assert.match(invoke([...args, "--yes"], 1).stderr, /unsupported/);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
 test("compare previews exactly one installed pair, even without an agent", (t) => {
   const { cwd, args, invoke, old, skill } = revisions(t);
   mkdirSync(join(cwd, "code-review"));
@@ -89,6 +109,7 @@ test("compare lists tasks without guessing and explains the selected checks and 
   const review = invoke([...args, "--task", "review-r1"], 0, true).stdout;
   assert.match(review, /review-r1.*pricing/i);
   assert.match(review, /Pass.*3 seeded defects.*false positives/i);
+  assert.match(review, /exact post-PR file:line/);
   assert.match(review, /Answer.*seeded-bugs.mjs/);
   assert.match(review, /Old 1.*new 1.*ceiling 2/i);
   assert.match(review, /0 model calls/);
@@ -124,6 +145,81 @@ async function chooseInTerminal(cwd: string, args: string[], answer: string) {
   assert.equal(code, 0, output);
   return output;
 }
+
+test("one Skill can pick a review in the terminal and see the checks before spending", async (t) => {
+  const { cwd, skill } = setup(t);
+  const output = await chooseInTerminal(cwd, ["compare", skill], "1\n");
+  assert.match(output, /without and with.*Skill.*0 model calls/i);
+  assert.match(output, /Task +code-review \/ review-r1/);
+  assert.match(output, /Pass +.*error handling.*discount boundary.*missing tests/i);
+  assert.match(output, /false positives.*loop.*calculation/i);
+  assert.match(output, /Without 1 \+ with 1 = 2 agent calls, ceiling 2, judge off/);
+  assert.match(output, /tokens.*cost.*uncapped/i);
+  assert.match(output, /BLOCKED.*login unknown/);
+  assert.doesNotMatch(output, /--baseline-skill|upgrade|--yes/);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
+test("a global copy blocks the no-install control and a separate profile can preview the same task", (t) => {
+  const { cwd, skill } = setup(t);
+  const global = join(cwd, ".agents", "skills", "another-folder");
+  const manifest = join(global, "SKILL.md");
+  const original = readFileSync(join(skill, "SKILL.md"), "utf8");
+  mkdirSync(global, { recursive: true });
+  writeFileSync(manifest, original);
+  const clean = join(cwd, "empty");
+  mkdirSync(clean);
+  const windows = process.platform === "win32";
+  writeFileSync(
+    join(cwd, windows ? "codex.CMD" : "codex"),
+    windows ? "@echo ran > ran" : "#!/bin/sh\necho ran > ran\n",
+    { mode: 0o755 },
+  );
+  const preview = (home: string, args: string[]) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd,
+      encoding: "utf8",
+      env: { PATH: cwd, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const args = ["compare", "./my-skill", "--task", "review-r1"];
+  const blocked = preview(cwd, args);
+  assert.match(blocked, /BLOCKED/);
+  assert.match(blocked, /both groups/i);
+  assert.ok(blocked.includes(global));
+  assert.match(blocked, /CODEX_HOME/);
+  if (!windows) {
+    const prefix = 'HOME="$skillfit_home" CODEX_HOME="$skillfit_home"';
+    assert.ok(blocked.includes(`mktemp -d) && ${prefix} skillfit compare`));
+    assert.ok(blocked.includes(`Prefix the next eval command with ${prefix}`));
+  }
+  assert.match(blocked, /compare .*--task review-r1 .*--dry-run/);
+  assert.doesNotMatch(blocked, /skillfit eval|--yes|uninstall/);
+  const ready = preview(clean, args);
+  assert.match(ready, /Offline checks passed.*login unknown/);
+  const handoff = ready.split("\n").find((line) => line.startsWith("skillfit eval "));
+  assert.ok(handoff, ready);
+  assert.doesNotMatch(handoff, /--baseline-skill|--yes/);
+  assert.match(
+    handoff,
+    /--mode installed .*--task review-r1 .*--trials 1 --max-calls 2 .*--dry-run$/,
+  );
+  const plan = JSON.parse(preview(clean, [...handoff.split(" ").slice(1), "--json"])).plan
+    .evaluation;
+  assert.equal(plan.baseline, null);
+  assert.equal(plan.target.sourceDir, skill);
+  assert.equal(plan.plannedCalls, 2);
+  assert.equal(plan.judge, null);
+  // A Skill directory named like a bundled bench is common. The retry is still
+  // a compare command and must retain its bundled task guide.
+  mkdirSync(join(cwd, "code-review"));
+  assert.match(preview(cwd, args), /compare .*--bench code-review --task review-r1/);
+  assert.equal(readFileSync(manifest, "utf8"), original);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+  assert.equal(existsSync(join(cwd, "ran")), false);
+});
 
 test("compare accepts a corrected menu choice and exits while terminal input stays open", async (t) => {
   const { cwd, args } = revisions(t);
@@ -161,6 +257,7 @@ test("compare rejects wrong inputs or attempts to change its budget or execute",
 test("compare hands off a capped eval preview without starting the agent or a configured judge", (t) => {
   const { cwd, args, invoke } = revisions(t);
   const help = invoke(["compare", "--help"]).stdout;
+  assert.match(help, /compare <skill>.*without and with/i);
   assert.match(help, /compare <old-skill> <new-skill>/);
   assert.match(help, /prompt.*Acceptance criteria/);
   assert.match(help, /--task review-r1/);
@@ -313,6 +410,7 @@ test("demo explains the bundled regression offline even with a local code-review
   assert.match(stdout, /summarize-s1.*not-a-review/);
   assert.match(stdout, /code review.*changelog/i);
   assert.match(stdout, /5 tasks/);
+  assert.match(stdout, /skillfit compare \.\/my-skill\b/);
   assert.match(stdout, /skillfit compare \.\/skill-old \.\/skill-new/);
   assert.match(stdout, /inconclusive/);
   assert.doesNotMatch(stdout, /\[UNKNOWN\]|Experiment plan|# skillfit evaluation/);

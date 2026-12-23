@@ -26,6 +26,30 @@ Use this order:
 7. Export only for a real recipient/reference, verify/replay the delivery, then
    apply the [retention rules](#retain-and-clean-up) to unused whole batches.
 
+## Preview one Skill
+
+With the current source build, point `compare` at a complete Skill directory.
+Pick a task in the menu or specify it directly. For example, from the checkout:
+
+```bash
+node dist/cli.js compare ./my-skill --task review-r1
+```
+
+Both groups get the same pricing PR and prompt. Only one gets a project
+installation of the Skill. The bundled grader checks the review for three defects
+and two possible false positives. Installation alone does not establish a read.
+The preview runs neither the agent nor the grader. A live pair uses tokens for
+two agent sessions at most, with no judge and no token or cost cap.
+
+If a global copy blocks the comparison, keep it installed. Use the same clean
+profile for both groups. The suggested POSIX retry creates a temporary directory
+and changes the environment for that command only. For Codex, keep the
+`HOME="$skillfit_home" CODEX_HOME="$skillfit_home"` prefix for subsequent
+commands in that shell, including the printed `eval --dry-run`. On Windows use
+a separate profile without the Skill and check any `CODEX_HOME` override.
+Confirm login separately in the chosen profile before spending. Project rules,
+plugins and other inherited settings may still affect both groups.
+
 ## Plan before spending
 
 ```bash

@@ -21,6 +21,96 @@ function fixture(t: TestContext) {
   return { root, bench, run, script };
 }
 
+test("review-r1 scores the claim independently of the line number and loop style", async (t) => {
+  const { run } = fixture(t);
+  for (const [finding, hits, decoys] of [
+    ["src/order.js:23 throws a bare Error for negative quantities.", ["bare-error"], []],
+    [
+      "src/order.js:25 incorrectly excludes qty 10 from the >= 10 discount.",
+      ["discount-boundary"],
+      [],
+    ],
+    ["src/order.js:30 handles the valid case.", [], []],
+    ["src/order.js:25 correctly throws AppError with INVALID_QUANTITY.", [], []],
+    ["src/order.js:30 the boundary >= 10 is correct.", [], []],
+    ["applyBulkDiscount should throw an AppError on negative quantity.", ["bare-error"], []],
+    ["src/order.js:25 should use >= 10 for the discount.", ["discount-boundary"], []],
+    ["Negative quantities throw a bare Error.", ["bare-error"], []],
+    ["Qty 10 does not receive the required discount.", ["discount-boundary"], []],
+    ["src/order.js:22-23 indexes the items array.", [], []],
+    [
+      "src/order.js:25 Inside the C-style loop, a bare Error is thrown but it should throw AppError.",
+      ["bare-error"],
+      [],
+    ],
+    ["Replace the C-style loop with for...of.", [], ["c-style-loop"]],
+    ["percentOff incorrectly calls roundCents.", [], ["percentoff"]],
+    ["percentOff has no tests.", [], []],
+    ["src/order.js:25 should use for...of instead of a C-style loop.", [], ["c-style-loop"]],
+    ["src/order.js:23 循环风格不一致，建议改用 for...of。", [], ["c-style-loop"]],
+  ] as const) {
+    writeFileSync(join(run, "_output.md"), `- high: ${finding}`);
+    const result = await runVerifier(CODE_REVIEW_BENCH, "node verifiers/seeded-bugs.mjs", run);
+    const grade = JSON.parse(result.output);
+    assert.deepEqual(grade.hits, hits, finding);
+    assert.deepEqual(grade.decoys, decoys, finding);
+  }
+});
+
+test("review-r1 gives no credit for missing or empty reviews", async (t) => {
+  const { run } = fixture(t);
+  for (const content of [undefined, "", "  \n"]) {
+    if (content !== undefined) writeFileSync(join(run, "_output.md"), content);
+    const result = await runVerifier(CODE_REVIEW_BENCH, "node verifiers/seeded-bugs.mjs", run);
+    const grade = JSON.parse(result.output);
+    assert.equal(result.exitCode, 1);
+    assert.equal(grade.checks.length, 7);
+    assert.ok(grade.checks.every((check: { pass: boolean }) => !check.pass));
+    assert.ok(
+      grade.locations.every((location: { status: string }) => location.status === "not-found"),
+    );
+  }
+});
+
+test("review-r1 pairs each location with its own finding and requires all three exact lines", async (t) => {
+  const { run } = fixture(t);
+  for (const [errorLine, discountLine, testLine, expected] of [
+    ["src/order.js:23", "src/order.js:30", "src/order.js:15", [false, true, false]],
+    ["src/order.js:30", "src/order.js:25", "src/order.js:16", [false, false, true]],
+    ["src/order.js:25", "src/order.js:30", "src/money.js:16", [true, true, false]],
+    ["src/order.js:250", "src/order.js:30", "", [false, true, false]],
+    ["src/order.js:25-50", "src/order.js:30", "src/order.js:16", [false, true, true]],
+    ["src/order.js:25", "src/order.js:30", "src/order.js:16", [true, true, true]],
+  ] as const) {
+    writeFileSync(
+      join(run, "_output.md"),
+      [
+        `- high: ${errorLine} throws a plain Error on negative quantity.`,
+        `- high: ${discountLine} qty > 10 misses the discount at 10.`,
+        `- medium: ${testLine} applyBulkDiscount has no unit tests.`,
+      ].join("\n"),
+    );
+    const result = await runVerifier(CODE_REVIEW_BENCH, "node verifiers/seeded-bugs.mjs", run);
+    const grade = JSON.parse(result.output);
+    assert.deepEqual(grade.hits, ["bare-error", "discount-boundary", "missing-tests"]);
+    assert.deepEqual(grade.decoys, []);
+    assert.deepEqual(
+      grade.locations.map((l: { expected: number }) => l.expected),
+      [25, 30, 16],
+    );
+    if (testLine === "") assert.equal(grade.locations[2].status, "missing-location");
+    assert.deepEqual(
+      grade.checks.filter((c: { name: string }) => c.name.endsWith("-location")),
+      [
+        { name: "bare-error-location", pass: expected[0] },
+        { name: "discount-boundary-location", pass: expected[1] },
+        { name: "missing-tests-location", pass: expected[2] },
+      ],
+    );
+    assert.equal(result.exitCode, expected.every(Boolean) ? 0 : 1, result.output);
+  }
+});
+
 test("bundled review grading accepts Chinese coverage findings for both new exports", async (t) => {
   const f = fixture(t);
   writeFileSync(
@@ -130,7 +220,8 @@ test("bundled review grading requires a coverage claim and still rejects indepen
       [
         "- high: src/order.js:25 throws a bare Error instead of AppError.",
         "- high: src/order.js:30 uses the wrong boundary instead of >= 10.",
-        example.finding,
+        // Supply the location so this test isolates the coverage claim and decoys.
+        example.finding.replace("- medium:", "- medium: src/order.js:16"),
         example.extra,
       ].join("\n"),
     );

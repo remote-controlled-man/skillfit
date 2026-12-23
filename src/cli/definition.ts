@@ -129,8 +129,8 @@ const versionFlag = option("  --version, -v       Show version");
 const common = [help, versionFlag].join("\n");
 const demo =
   "  skillfit demo                             Try a comparison with simulated answers (0 model calls)";
-const compare =
-  "  skillfit compare <old-skill> <new-skill>  Preview one task with two versions of a Skill (0 model calls)";
+const compare = `  skillfit compare <skill>                   Preview one task without and with a Skill (0 model calls)
+  skillfit compare <old-skill> <new-skill>  Preview one task with two versions of a Skill (0 model calls)`;
 
 function page(usage: string, options: string, extra = ""): string {
   const body = [options, common].filter((part) => part !== "").join("\n");
@@ -171,13 +171,16 @@ const COMMAND_HELP: Record<string, string> = {
     [bench, task, agent, dryRun, json].join("\n"),
     `
 
-Use complete directories with the same SKILL.md name and different contents.
+Pass a directory containing SKILL.md. Only the second group gets the Skill.
+For two versions, use complete directories with the same SKILL.md name and different contents.
+If a global copy could affect both groups, repeat with a separate profile.
 Choose one task in a terminal or pass --task (required with --json).
 Use --bench code-review or debugging for bundled tasks, or --bench ./my-bench.
 Local previews quote the prompt and highlight an "Acceptance criteria" or "验收标准" heading.
 The verifier grades the answer or files. The preview omits rubric contents.
-Always a dry-run. Plans one agent call per version, capped at two, with no judge.
-Example: skillfit compare ./skill-old ./skill-new --task review-r1`,
+Always a dry-run. Plans one agent call per group, capped at two, with no judge.
+Live runs use tokens. This plan has no token or cost cap.
+Example: skillfit compare ./my-skill --task review-r1`,
   ),
   doctor: page(
     "  skillfit doctor [--agent <id>] [--json] [--strict]  Inspect current agent configuration health",

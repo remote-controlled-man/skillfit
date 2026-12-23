@@ -66,7 +66,9 @@ Quality evidence is inconclusive. These answers are simulated.
 
 ## 用自己的 Skill 预览一道题
 
-把下面的路径换成两个完整的 Skill 目录，**旧版在前，新版在后**。两份 `SKILL.md` 里的 `name` 要相同，目录内容要有差异。
+**只有一份 Skill（当前源码版）。** 构建后，在仓库根目录运行 `node dist/cli.js compare ./my-skill`，把路径换成包含 `SKILL.md` 的目录。选一道内置题，预览不装、安装各跑一次的计划。如果全局同名 Skill 可能影响两组，按提示[换用独立环境重试](docs/guides/experiment-workflow.md#preview-one-skill)。
+
+**有两个版本。** 把下面的路径换成两个完整的 Skill 目录，**旧版在前，新版在后**。两份 `SKILL.md` 里的 `name` 要相同，目录内容要有差异。
 
 ```bash
 npx skillfit@0.19.1 compare ./skill-old ./skill-new
@@ -75,7 +77,7 @@ npx skillfit@0.19.1 compare ./skill-old ./skill-new
 从菜单选一道题，或加上 [`--bench ./my-bench`](docs/guides/bench-authoring.md) 用自己的题。**`compare` 只预览**，不调用模型、不评分、不写文件。
 
 - **怎样算通过？** 试试 `review-r1`。要找出三个缺陷、给出证据，并避开两处容易误报的地方。
-- **正式跑要调用几次？** 新旧版各一次，最多两次，不加评审模型。Token 和费用没有封顶。
+- **正式跑要调用几次？** 每组一次，最多两次，不加评审模型。Token 和费用没有封顶。
 - **环境准备好了吗？** 先解决 `BLOCKED` 提示的问题，另行确认登录。输出的 `eval` 命令仍带 `--dry-run`，可以[核对计划再运行](docs/guides/experiment-workflow.md#plan-before-spending)。
 
 <details>

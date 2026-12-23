@@ -88,12 +88,11 @@ test("runExperiment pairs baseline/treatment and records everything", async (t) 
   assert.deepEqual(task.tokenDelta, { input: 2400, output: 240 });
   assert.equal(task.conditions.treatment.meanScore, 1);
   assert.ok(task.conditions.baseline.meanScore !== null);
-  // The mock baseline finds the bare-Error bug but reports the C-style-loop decoy, so it scores 1 of
-  // 4 checks: bare-error only. `no-false-positives` is what costs it the fourth.
-  assert.ok(Math.abs((task.conditions.baseline.meanScore as number) - 0.25) < 1e-9);
+  // The baseline finds and locates only the bare Error. It also reports the loop decoy.
+  assert.ok(Math.abs((task.conditions.baseline.meanScore as number) - 2 / 7) < 1e-9);
   assert.ok(task.scoreDelta !== null);
-  assert.ok(Math.abs((task.scoreDelta as number) - 0.75) < 1e-9);
-  assert.deepEqual(task.scores.baseline, [0.25, 0.25, 0.25]);
+  assert.ok(Math.abs((task.scoreDelta as number) - 5 / 7) < 1e-9);
+  assert.deepEqual(task.scores.baseline, [2 / 7, 2 / 7, 2 / 7]);
   assert.deepEqual(task.scores.treatment, [1, 1, 1]);
   assert.deepEqual(
     task.facets.find((facet) => facet.name === "discount-boundary"),
@@ -125,8 +124,8 @@ test("runExperiment pairs baseline/treatment and records everything", async (t) 
   assert.equal(manifest.overall.stats.mcnemarP, 0.14599609375);
   const scoreDeltaCi = manifest.overall.stats.scoreDeltaCi;
   assert.ok(scoreDeltaCi !== null);
-  // pooled treatment mean 0.9333 minus pooled baseline mean 0.55 (r1 .25, r2 .5, r3 0, x1 1, s1 1)
-  assert.ok(Math.abs(scoreDeltaCi.point - 23 / 60) < 1e-9);
+  // Pooled treatment mean 14/15 minus baseline mean 39/70 (r1 2/7, r2 1/2, r3 0, x1 1, s1 1).
+  assert.ok(Math.abs(scoreDeltaCi.point - 79 / 210) < 1e-9);
   assert.equal(manifest.target.bundleSha256.length, 64);
   assert.ok(manifest.warnings.some((w) => w.includes("synthetic")));
   assert.ok(
@@ -167,7 +166,7 @@ test("runExperiment pairs baseline/treatment and records everything", async (t) 
   assert.equal(result.schemaVersion, 2);
   assert.equal(result.passed, true);
   assert.equal(result.score, 1);
-  assert.equal(result.checks?.length, 4);
+  assert.equal(result.checks?.length, 7);
   assert.equal(result.gitInitialized, true);
   assert.equal(result.target.bundleSha256, manifest.target.bundleSha256);
 
