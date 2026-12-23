@@ -22,7 +22,7 @@ skillfit 是一款 Skill A/B 测试工具，支持 Codex CLI、Claude Code 和 K
 只需 Node.js 22 或更高版本。无需准备 Skill、密钥或登录账号，**模型调用为零**。
 
 ```bash
-npx skillfit@0.19.1 demo
+npx skillfit@0.20.0 demo
 ```
 
 <p align="center">
@@ -66,17 +66,23 @@ Quality evidence is inconclusive. These answers are simulated.
 
 ## 用自己的 Skill 预览一道题
 
-**只有一份 Skill（当前源码版）。** 构建后，在仓库根目录运行 `node dist/cli.js compare ./my-skill`，把路径换成包含 `SKILL.md` 的目录。选一道内置题，预览不装、安装各跑一次的计划。如果全局同名 Skill 可能影响两组，按提示[换用独立环境重试](docs/guides/experiment-workflow.md#preview-one-skill)。
+**只有一份 Skill。** 选一道题，预览不装、安装各跑一次的计划。把路径换成包含 `SKILL.md` 的目录。
+
+```bash
+npx skillfit@0.20.0 compare ./my-skill
+```
+
+如果全局同名 Skill 可能影响两组，按提示[换用独立环境重试](docs/guides/experiment-workflow.md#preview-one-skill)。
 
 **有两个版本。** 把下面的路径换成两个完整的 Skill 目录，**旧版在前，新版在后**。两份 `SKILL.md` 里的 `name` 要相同，目录内容要有差异。
 
 ```bash
-npx skillfit@0.19.1 compare ./skill-old ./skill-new
+npx skillfit@0.20.0 compare ./skill-old ./skill-new
 ```
 
 从菜单选一道题，或加上 [`--bench ./my-bench`](docs/guides/bench-authoring.md) 用自己的题。**`compare` 只预览**，不调用模型、不评分、不写文件。
 
-- **怎样算通过？** 试试 `review-r1`。要找出三个缺陷、给出证据，并避开两处容易误报的地方。
+- **怎样算通过？** 以 `review-r1` 为例，要找出全部三个缺陷，逐项标出应用补丁后的准确行号，并避开两类已知误报。
 - **正式跑要调用几次？** 每组一次，最多两次，不加评审模型。Token 和费用没有封顶。
 - **环境准备好了吗？** 先解决 `BLOCKED` 提示的问题，另行确认登录。输出的 `eval` 命令仍带 `--dry-run`，可以[核对计划再运行](docs/guides/experiment-workflow.md#plan-before-spending)。
 
@@ -93,12 +99,13 @@ skillfit compare ./skill-old ./skill-new --task review-r1 --dry-run
 
 ```console
 Calls        Old 1 + new 1 = 2 agent calls, ceiling 2, judge off
+Live runs    Tokens and cost are uncapped.
 
 Task         code-review / review-r1  ·  Review a pricing change against its spec
-Pass         Find all 3 seeded defects with evidence and avoid both known false positives.
+Pass         Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style or the percentOff calculation.
 ```
 
-默认用 Codex。加 `--agent claude-code` 或 `--agent kimi-code` 可[切换助手](docs/guides/experiment-workflow.md#executor-capabilities)。用 `npx` 时，把输出命令里的 `skillfit` 换成 `npx skillfit@0.19.1`。
+默认用 Codex。加 `--agent claude-code` 或 `--agent kimi-code` 可[切换助手](docs/guides/experiment-workflow.md#executor-capabilities)。用 `npx` 时，把输出命令里的 `skillfit` 换成 `npx skillfit@0.20.0`。
 
 </details>
 
@@ -108,19 +115,19 @@ Pass         Find all 3 seeded defects with evidence and avoid both known false 
 把原始需求存到 `issue.md`，将 `fix_sha` 设为 `./project` 中包含修复和回归测试的提交号。`eval` 后面跟新版，`--baseline-skill` 后面跟旧版。
 
 ```bash
-npx skillfit@0.19.1 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
+npx skillfit@0.20.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
 ```
 
 核对文件和[本地检查](docs/reference/eval-component.md#prepare-a-first-revision-comparison)。把 `--dry-run` 换成 `--yes` 后会新建工作区并执行检查，默认使用 `node --test`。再预览这组对比。
 
 ```bash
-npx skillfit@0.19.1 eval --request ./comparison/request.json --dry-run
+npx skillfit@0.20.0 eval --request ./comparison/request.json --dry-run
 ```
 
 只有另行[确认并执行真实评测](docs/guides/experiment-workflow.md#plan-before-spending)，才会调用模型并生成这份对比报告。运行结束后用下面的命令查看。
 
 ```bash
-npx skillfit@0.19.1 report eval ./comparison/runs/revision-001
+npx skillfit@0.20.0 report eval ./comparison/runs/revision-001
 ```
 
 </details>
@@ -160,12 +167,12 @@ npx skillfit@0.19.1 report eval ./comparison/runs/revision-001
 <details>
 <summary>从源码构建，查看示例报告</summary>
 
-这份[固定版本的源码](docs/README.md#choose-your-build)已包含本地题目预览功能，构建后显示 0.19.0。下面的源码示例均在构建后的仓库根目录运行。
+这份[固定版本的源码](docs/README.md#choose-your-build)已包含单个 Skill 的预检功能，构建后显示 0.19.1。下面的源码示例均在构建后的仓库根目录运行。
 
 ```bash
 git clone https://github.com/remote-controlled-man/skillfit.git
 cd skillfit
-git switch --detach e039e5ed4a24fd6814ea77538a07df77fa195c50
+git switch --detach 181fd0d312dbc1375a82c21eb3b382beb1e6cdf9
 npm ci
 npm run build
 node dist/cli.js --help

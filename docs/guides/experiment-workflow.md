@@ -28,16 +28,17 @@ Use this order:
 
 ## Preview one Skill
 
-With the current source build, point `compare` at a complete Skill directory.
-Pick a task in the menu or specify it directly. For example, from the checkout:
+With skillfit 0.20.0 or later, point `compare` at a complete Skill directory.
+Pick a task in the menu or specify it directly.
 
 ```bash
-node dist/cli.js compare ./my-skill --task review-r1
+skillfit compare ./my-skill --task review-r1
 ```
 
 Both groups get the same pricing PR and prompt. Only one gets a project
-installation of the Skill. The bundled grader checks the review for three defects
-and two possible false positives. Installation alone does not establish a read.
+installation of the Skill. The [seven checks](../../benches/code-review/ground-truth/r1.md#scoring-anchors)
+cover the findings, exact post-PR locations and known false positives.
+Installation alone does not establish a read.
 The preview runs neither the agent nor the grader. A live pair uses tokens for
 two agent sessions at most, with no judge and no token or cost cap.
 

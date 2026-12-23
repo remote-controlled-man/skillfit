@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.20.0 — Preview one Skill against a run without it
+
+- Run `skillfit compare ./my-skill` to choose a task and preview one run per
+  group. The preview makes zero model calls. It warns when both groups could
+  load a global copy and explains how to retry in a separate profile.
+- The bundled `review-r1` grader checks three findings, their exact post-PR
+  locations and avoidance of two known false positives. All seven checks must
+  pass. A wrong line number alone no longer triggers a loop-style false positive.
+  Earlier saved runs keep their original scores.
+
 ## 0.19.1 — Read local tasks and pass criteria in compare
 
 - Fix local bench previews that showed only a prompt path and a generic pass
