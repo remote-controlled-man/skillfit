@@ -16,6 +16,9 @@ const judgeAgent = option(
 const mode = option(
   "  --mode <mode>       Eval mode: inject (default) | installed (paired complete Skill) | trigger (single arm)",
 );
+const goal = option(
+  "  --goal <goal>       Installed Skill pairs: auto (natural activation, default) | explicit (requested use) | workflow (shared rules and Skills)",
+);
 const baselineSkill = option(
   "  --baseline-skill <path>  With --mode installed, compare a previous Skill version against the target",
 );
@@ -168,13 +171,17 @@ const COMMAND_HELP: Record<string, string> = {
   ),
   compare: page(
     compare,
-    [bench, task, agent, dryRun, json].join("\n"),
+    [goal, bench, task, agent, dryRun, json].join("\n"),
     `
 
 Pass a directory containing SKILL.md. Only the second group gets the Skill.
 For two versions, use complete directories with the same SKILL.md name and different contents.
 If a global copy could affect both groups, repeat with a separate profile.
 Choose one task in a terminal or pass --task (required with --json).
+Enter a task number for auto, or type "explicit 1" or "workflow 1" in the menu.
+Auto keeps the task as written. Explicit asks both groups to use the named Skill if available.
+Workflow checks for shared project context in your bench. Sibling references are hints only.
+Check the read evidence before attributing any improvement to the Skill body.
 Use --bench code-review or debugging for bundled tasks, or --bench ./my-bench.
 Local previews quote the prompt and highlight an "Acceptance criteria" or "验收标准" heading.
 The verifier grades the answer or files. The preview omits rubric contents.
@@ -202,6 +209,7 @@ Example: skillfit compare ./my-skill --task review-r1`,
       agent,
       judgeAgent,
       mode,
+      goal,
       baselineSkill,
       request,
       prepare,
@@ -328,6 +336,7 @@ export const CLI_OPTIONS = {
   agent: { type: "string" },
   "judge-agent": { type: "string" },
   mode: { type: "string" },
+  goal: { type: "string" },
   "baseline-skill": { type: "string" },
   request: { type: "string" },
   prepare: { type: "string" },

@@ -5,12 +5,21 @@ import { stripVTControlCharacters } from "node:util";
 import { getAgent } from "../agents/matrix.js";
 import { resolveBenchDir } from "../bench/location.js";
 import { loadBench } from "../bench/read.js";
-import { plannedEvalResult, prepareEvaluation } from "../evaluation/application/planning.js";
+import {
+  plannedEvalResult,
+  prepareEvaluation,
+  siblingSkillReferences,
+} from "../evaluation/application/planning.js";
 import { inspectSkillRevisions } from "../evaluation/application/preparation.js";
 import { collectInstalledSkillTarget } from "../resources/installed-skill.js";
 import { packagePath } from "../shared/package-root.js";
 import { CLI_COMMAND } from "./definition.js";
-import { functionalPreflight } from "./eval-display.js";
+import { functionalPreflight, goalDescriptions, skillComparisonLines } from "./eval-display.js";
+import { parseSkillGoal, type SkillGoal } from "../evaluation/measurement/paired-contract.js";
+
+const goalMenu = Object.entries(goalDescriptions).map(
+  ([goal, label]) => `  --goal ${goal.padEnd(9)} ${label}`,
+);
 
 // Short descriptions for people choosing a task. Never add these hints to the agent prompt.
 const bundled = ["code-review", "debugging"];
@@ -19,7 +28,7 @@ const guides = new Map<string, [string, string]>([
     "review-r1",
     [
       "Review a pricing change against its spec",
-      "Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style or the percentOff calculation.",
+      "Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style, the percentOff calculation, or the roundCents import.",
     ],
   ],
   [
@@ -149,11 +158,30 @@ function choicesFor(bench?: string) {
   });
 }
 
-async function choose(choices: ReturnType<typeof choicesFor>, revisions: boolean) {
+async function choose(
+  choices: ReturnType<typeof choicesFor>,
+  old: string | undefined,
+  candidate: string,
+  goal?: SkillGoal,
+) {
+  const skills = old
+    ? inspectSkillRevisions(old, candidate)
+    : { candidate: collectInstalledSkillTarget(candidate), baseline: undefined };
+  const references = siblingSkillReferences(skills.candidate, skills.baseline);
   const menu = [
-    revisions
+    old
       ? "Pick one task for both Skill versions. Preview only, 0 model calls."
       : "Pick one task to compare without and with your Skill. Preview only, 0 model calls.",
+    ...references.map(
+      (name) =>
+        `[WARN] Possible dependency ${name} (sibling reference). Check the selected fixture. Nothing is installed automatically.`,
+    ),
+    ...(goal
+      ? [goalDescriptions[goal]]
+      : [
+          ...goalMenu,
+          "Enter a task number for auto, or a goal and task together (e.g. explicit 1).",
+        ]),
     ...choices.flatMap(({ group, id, guide, prompt, dir }, index) => [
       ...(group !== choices[index - 1]?.group ? [group] : []),
       `  ${String(index + 1).padStart(2)}  ${id.padEnd(17)} ${guide?.[0] ?? requestPreview(dir, prompt, 80).request}`,
@@ -173,12 +201,13 @@ async function choose(choices: ReturnType<typeof choicesFor>, revisions: boolean
   rl.prompt();
   try {
     for await (const answer of rl) {
-      const value = answer.trim();
-      if (!value) break;
+      if (!answer.trim()) break;
+      const parts = goal ? null : /^(auto|explicit|workflow)\s+(.+)$/.exec(answer.trim());
+      const value = parts?.[2] ?? answer.trim();
       const choice = /^\d+$/.test(value)
         ? choices[Number(value) - 1]
         : choices.find((entry) => entry.id === value);
-      if (choice) return choice;
+      if (choice) return { choice, goal: parts ? parseSkillGoal(parts[1]) : goal };
       console.log("Choose one of the listed numbers or task IDs.");
       rl.prompt();
     }
@@ -215,7 +244,7 @@ export async function runCompare(
   old: string | undefined,
   candidate: string,
   taskId: string | undefined,
-  options: { bench?: string; agent?: string; json?: boolean },
+  options: { bench?: string; agent?: string; json?: boolean; goal?: SkillGoal },
 ): Promise<string> {
   if (options.json && !taskId) throw new Error("compare --json requires one --task <id>.");
   for (const [label, path] of [
@@ -226,14 +255,10 @@ export async function runCompare(
     if (!existsSync(join(path, "SKILL.md")))
       throw new Error(`${label} needs a directory containing SKILL.md. Check the path ${path}.`);
   }
-  if (!taskId) {
-    if (old) inspectSkillRevisions(old, candidate);
-    else collectInstalledSkillTarget(candidate);
-  }
   const choices = choicesFor(options.bench);
-  const choice = taskId
-    ? choices.find((entry) => entry.id === taskId)
-    : await choose(choices, !!old);
+  const { choice, goal } = taskId
+    ? { choice: choices.find((entry) => entry.id === taskId), goal: options.goal }
+    : await choose(choices, old, candidate, options.goal);
   if (!choice)
     throw new Error(
       `Unknown task "${taskId}". Choose one of: ${choices.map((c) => c.id).join(", ")}`,
@@ -244,6 +269,7 @@ export async function runCompare(
       skillPath: candidate,
       baselineSkillPath: old,
       mode: "installed",
+      goal,
       bench: choice.dir,
       taskIds: [choice.id],
       agent,
@@ -277,7 +303,7 @@ export async function runCompare(
   const bench =
     bundled.includes(choice.group) && existsSync(choice.group) ? choice.dir : choice.group;
   const judgeEnabled = !["", "0", "false"].includes(process.env.SKILLFIT_JUDGE ?? "");
-  const selection = `--task ${task.id} --agent ${agent}`;
+  const selection = `--task ${task.id} --agent ${agent}` + (goal ? ` --goal ${goal}` : "");
   const next = [
     `${CLI_COMMAND} eval ${argument(candidate)}`,
     ...(old ? [`--baseline-skill ${argument(old)}`] : []),
@@ -299,6 +325,9 @@ export async function runCompare(
         ]),
     `Calls        ${p.baseline ? "Old" : "Without"} ${p.trials} + ${p.baseline ? "new" : "with"} ${p.trials} = ${p.plannedCalls} agent calls, ceiling ${p.maxCalls}, judge off`,
     "Live runs    Tokens and cost are uncapped.",
+    "",
+    ...skillComparisonLines(p),
+    ...(!goal && taskId ? goalMenu.slice(1) : []),
     "",
     `Task         ${p.bench.name} / ${task.id}  ·  ${choice.guide?.[0] ?? (files ? "File changes" : "Written answer")}`,
     ...(local ? [`Request      ${local.request}`] : []),
@@ -338,14 +367,16 @@ export async function runCompare(
       : []),
     ...p.agentPreflight.checks
       .filter((c) => c.status === "FAIL" || (c.status === "UNKNOWN" && c.code !== "AUTHENTICATION"))
-      .flatMap((c) =>
-        c === conflict
+      .flatMap((c) => {
+        if (c.code === "SKILL_ISOLATION")
+          return [`Isolation    ${c.message}`, `             ${c.remediation}`];
+        return c === conflict
           ? [
               "[FAIL] Both groups could load a global copy of this Skill. No global Skill was changed.",
               ...c.paths.map((path) => `       ${path}`),
             ]
-          : [[`[${c.status}]`, c.message, ...c.paths, c.remediation].filter(Boolean).join(" ")],
-      ),
+          : [[`[${c.status}]`, c.message, ...c.paths, c.remediation].filter(Boolean).join(" ")];
+      }),
     ...(conflict
       ? profileRetry(
           agent,

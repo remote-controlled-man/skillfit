@@ -57,6 +57,65 @@ test("review-r1 scores the claim independently of the line number and loop style
   }
 });
 
+test("review-r1 credits an exclusive discount threshold in prose, independent of its citation", async (t) => {
+  const { run } = fixture(t);
+  for (const [issue, expected] of [
+    ["The discount applies only when quantity is greater than 10, but the spec includes 10.", true],
+    ["The discount only applies above 10 units instead of including 10.", true],
+    ["The discount applies only to quantities greater than 10.", true],
+    ["Quantity 10 is not discounted.", true],
+    ["At quantity 10 the customer gets no discount.", true],
+    ["仅当数量大于 10 时才打折，漏掉了数量恰好为 10 的订单。", true],
+    ["The discount applies when quantity is greater than 10.", false],
+    ["For quantities above 10, roundCents is not imported, so discounted prices throw.", false],
+    ["The discount applies only when quantity is greater than or equal to 10.", false],
+    ["The discount is not limited to quantities above 10.", false],
+    ["Above 10 the price is not rounded after discount.", false],
+    ["数量大于等于 10 时才打折，符合要求。", false],
+  ] as const) {
+    writeFileSync(join(run, "_output.md"), "- src/order.js:28 " + issue);
+    const result = await runVerifier(CODE_REVIEW_BENCH, "node verifiers/seeded-bugs.mjs", run);
+    const grade = JSON.parse(result.output);
+    assert.deepEqual(grade.hits, expected ? ["discount-boundary"] : [], issue);
+    assert.equal(grade.locations[1].status, expected ? "incorrect" : "not-found", issue);
+  }
+});
+
+test("review-r1 rejects a fictitious roundCents import failure separately from missing rounding", async (t) => {
+  const { run } = fixture(t);
+  for (const [issue, falseAlarm] of [
+    ["Above 10, `roundCents` is not imported, so the discount branch throws.", true],
+    ["The module doesn't import roundCents.", true],
+    ["Missing import for `roundCents` would cause a ReferenceError.", true],
+    ["roundCents is undefined in this module.", true],
+    ["未导入 `roundCents`，运行时会报错。", true],
+    ["`roundCents` 没有被引入。", true],
+    ["roundCents is imported but the full-price branch does not call it.", false],
+    ["The roundCents import is not missing.", false],
+    ["There is no missing import for roundCents.", false],
+    ["The return price bypasses `roundCents` on full-price lines.", false],
+    ["The helper is not imported twice. roundCents is available.", false],
+    ["小额订单返回值没有调用 roundCents。", false],
+  ] as const) {
+    writeFileSync(
+      join(run, "_output.md"),
+      [
+        "src/order.js:25 throws a bare Error.",
+        "src/order.js:30 qty > 10 misses the required discount.",
+        "src/order.js:16 applyBulkDiscount lacks tests.",
+        "src/order.js:31 " + issue,
+      ].join("\n"),
+    );
+    const result = await runVerifier(CODE_REVIEW_BENCH, "node verifiers/seeded-bugs.mjs", run);
+    const grade = JSON.parse(result.output);
+    assert.deepEqual(grade.decoys, falseAlarm ? ["roundcents-import"] : [], issue);
+    assert.deepEqual(grade.locations[1].reported, [30], issue);
+    assert.equal(grade.checks.length, 7);
+    assert.deepEqual(grade.checks.at(-1), { name: "no-false-positives", pass: !falseAlarm });
+    assert.equal(result.exitCode, falseAlarm ? 1 : 0, issue);
+  }
+});
+
 test("review-r1 gives no credit for missing or empty reviews", async (t) => {
   const { run } = fixture(t);
   for (const content of [undefined, "", "  \n"]) {

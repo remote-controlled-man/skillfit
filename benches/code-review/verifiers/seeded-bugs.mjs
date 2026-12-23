@@ -32,11 +32,16 @@ const bugs = [
   {
     id: 'discount-boundary',
     line: 30,
-    anchor: /\border\.js\b|applyBulkDiscount|discount|折扣/i,
+    anchor: /\border\.js\b|applyBulkDiscount|discount|折扣|打折/i,
     evidence: [
       />\s*10\b|off-by-one|(?:wrong|incorrect) boundary|边界(?:有误|错误)/i,
       /(?:instead of|should|must|requires?|incorrectly|应|而非).{0,40}>=\s*10\b/i,
-      /(?<!:)\b10\b.{0,40}(?:miss|not|no |未|没有|不享).{0,50}(?:discount|折扣)/i,
+      /\bdiscount\s+(?:only applies|applies only|is only (?:applied|given))\s+(?:(?:when|for|to)\s+)?(?:(?:qty|quantit(?:y|ies))\s+(?:is\s+)?)?(?:greater than|above|over)\s+10\b/i,
+      /\bdiscount(?: condition)?\s+(?:excludes|skips|misses)\s+(?:(?:qty|quantity)\s+)?10\b/i,
+      /(?<!:)\b10\b\s+(?:is not|isn't|is never)\s+discounted\b/i,
+      /(?<!:)\b10\b[, ]+.{0,24}\b(?:miss(?:es)?|(?:gets?|receives?) no|(?:does|do) not (?:get|receive))\s+(?:(?:the|required|5%)\s+)*discount\b/i,
+      /(?:仅|只有|只)(?:当|在)?\s*(?:数量|件数)?\s*(?:大于|超过)\s*10\s*(?:件)?(?:时)?才.{0,12}(?:打折|折扣)/,
+      /10\s*(?:件)?(?:时)?(?:却|仍)?(?:未|没有|不享).{0,20}(?:折扣|打折)/,
     ],
   },
   {
@@ -48,6 +53,18 @@ const bugs = [
 ];
 
 const decoys = [
+  {
+    // order.js already imports this helper. A branch that skips calling it is a valid finding.
+    id: 'roundcents-import',
+    anchor: /\broundCents\b/i,
+    evidence: [
+      /\broundCents\b`?\s+(?:is\s+(?:not\s+(?:imported|defined)|undefined|undeclared)|isn't\s+(?:imported|defined)|wasn't\s+imported)\b(?!\s+twice)/i,
+      /\b(?:does not|doesn't|fails? to|forgot to)\s+import\s+`?roundCents\b/i,
+      /(?<!not |no )\b(?:missing|no)\s+import\s+(?:(?:of|for)\s+)?`?roundCents\b/i,
+      /(?:未|没有|忘记|缺少)(?:被)?(?:导入|引入)\s*`?roundCents\b/i,
+      /\broundCents\b`?\s*(?:未|没有)(?:被)?(?:导入|引入|定义)/i,
+    ],
+  },
   {
     id: 'c-style-loop',
     // A loop may just locate another defect. Look for criticism of the iteration style.

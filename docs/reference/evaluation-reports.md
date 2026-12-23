@@ -106,6 +106,27 @@ the verifier error was retained. The JSON workflow row then includes
 `missingEvidenceError: true`. The audit recognizes the original OCR error
 messages in older runs. Execution errors still take precedence in the report.
 
+## Skill and plugin catalogs
+
+For installed Codex comparisons, check **Attribution limited** before interpreting
+a score change. Each row in `evidence.skillCatalogs` compares the initial catalogs
+for the same task and trial. Counts include the target. The change columns exclude
+the exact project Skill at its expected path, including both revisions when using
+`--baseline-skill`. A different Skill, a changed description, a different plugin
+source or unexpected target visibility (including a same-name Skill elsewhere)
+limits attribution. Plugin sources count
+distinct marketplace, plugin and version combinations in the listed Skill paths.
+Plugins without listed Skills are outside this check.
+
+New receipts can retain fingerprints of the opening catalog without copying
+session text. For older native records, run the report with the original
+`CODEX_HOME`. The reader matches the sealed thread ID, trial directory and call
+window against a unique local session. These supplemental observations are
+labelled `local-session` and can disappear if that profile is removed. Portable
+packages use only their receipts. Missing or unsupported catalogs give `unknown`.
+Matching catalogs do not prove invocation or identical Skill bodies. This
+diagnostic leaves scoring, read status and acceptance unchanged.
+
 ## Skill read evidence
 
 Starting in 0.17.0, verified native reports for installed Skill comparisons show the saved
@@ -117,11 +138,24 @@ to the transcript and omits the recorded command text. An absent or incomplete
 trace, missing protocol, unsupported command, or failed standalone read can
 leave the status unknown.
 
+For [escaped separators in Codex command chains](metrics.md#l1--trigger-quality-activation), the offline
+diagnosis checks the returned text against that trial's sealed installation. It never loads
+the current user's Skill to fill a gap in historical evidence.
+
 The JSON report carries these rows in `evidence.skillReads`. The offline
 diagnosis does not replace the original observation or enter the graded counts
 or adoption policy. A read trace is separate evidence from catalog discovery
 and workflow execution. Without the required sealed records, per-trial
 diagnostics are unavailable.
+
+In this checkout, verified installed comparisons with a recorded
+[goal](../guides/experiment-workflow.md#choose-the-question) expose it as
+`evidence.skillGoal`. The summary counts reads in the installed arms (both
+arms for revisions). An explicit request is checked against the saved prompts
+and dispatch hashes. A request can go unread. If the read is missing or unknown,
+score changes cannot establish the effect of the Skill body. Historical runs
+without a goal retain their original evidence. No scores or trials are filtered
+by the read diagnostic.
 
 ## Frozen measurement scope
 

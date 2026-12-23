@@ -333,6 +333,23 @@ test("runTriggerExperiment excludes undetectable transcripts from rates", async 
   assert.ok(manifest.warnings.some((w) => w.includes("detection was impossible")));
 });
 
+test("legacy trigger bundles without a root SKILL.md still execute with unknown read evidence", async (t) => {
+  let calls = 0;
+  const plan = makePlan(
+    t,
+    stubExecutor(() => {
+      calls++;
+      return { output: "done" };
+    }),
+    { trials: 1 },
+  );
+  const dir = tmp(t, "skillfit-trigger-legacy-");
+  writeFileSync(join(dir, "guide.md"), "Legacy instructions");
+  const manifest = await runTriggerExperiment({ ...plan, skill: collectSkillBundle(dir) });
+  assert.equal(calls, 2);
+  assert.ok(manifest.tasks.every((task) => task.unknown === 1 && task.errors === 0));
+});
+
 test("runTriggerExperiment records executor errors without crashing", async (t) => {
   const executor: Executor = {
     describe: () => ({ kind: "stub", model: "stub" }),

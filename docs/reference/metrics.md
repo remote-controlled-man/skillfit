@@ -168,6 +168,10 @@ authentication have not been machine-verified. Codex observes a literal `SKILL.m
   directory alias). Drive-qualified Windows paths may contain literal 8.3 names such as `RUNNER~1`;
   home expansion remains unsupported. With POSIX `&&` chains, each command must be recognized and
   the completed command event must record exit code zero. Quoted `&&` stays inside its argument.
+  For a Codex transcript that doubles backslashes in a single-quoted `printf` separator,
+  the detector can normalize escaped newlines, carriage returns and tabs if the command output
+  starts with the complete installed `SKILL.md` text. The chain must still resolve to a literal
+  registered read. Missing or mismatched text leaves this ambiguous form unknown.
   From 0.17.0, an explicit standalone read failure also leaves
   the observation unknown unless another event confirms the read. Older events
   that omit completion fields keep their standalone-read interpretation.

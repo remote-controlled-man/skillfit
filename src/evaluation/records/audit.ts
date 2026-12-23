@@ -42,7 +42,7 @@ import {
 } from "../../bench/gates/summary.js";
 import type { Bench } from "../../bench/contracts.js";
 import { parseEvalReport } from "./manifest.js";
-import { pairConditions, type PairOrder } from "../measurement/paired-contract.js";
+import { pairConditions, parseSkillGoal, type PairOrder } from "../measurement/paired-contract.js";
 import { NATIVE_DIFF_PATH, NATIVE_DIFF_SNAPSHOT } from "../targets/native-diff.js";
 import {
   assertSpendingCanContinue,
@@ -61,6 +61,12 @@ import {
 import { summarizeInvocationCosts } from "../measurement/invocation-costs.js";
 import type { BudgetCallIdentity } from "../execution/budget.js";
 import { isOcrArchive, recordedTrialLocation, trialWorkdir } from "./ocr-workspace/layout.js";
+import {
+  catalogObservation,
+  compareSkillCatalogs,
+  type CatalogLookup,
+  type CatalogObservation,
+} from "../../agents/observation/skill-catalog.js";
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -134,15 +140,18 @@ function receipt(value: unknown): CostObservation & Record<string, unknown> {
   return r as unknown as CostObservation & Record<string, unknown>;
 }
 
-function pairedSkillReadEvidence(
+function pairedSkillEvidence(
   report: ReturnType<typeof parseEvalReport>,
   plan: Record<string, unknown>,
   executor: unknown,
   receipts: Map<string, ReturnType<typeof receipt>>,
   ledger: Record<string, unknown>[],
-  transcripts: { has: (path: string) => boolean; read: (path: string) => string },
-): EvidenceAudit["skillReads"] {
-  if (!report.skillDelivery) return;
+  artifacts: { has: (path: string) => boolean; read: (path: string) => string },
+  pairs: NonNullable<EvidenceAudit["pairs"]>,
+  lookup?: CatalogLookup,
+): Pick<EvidenceAudit, "skillReads" | "skillCatalogs"> {
+  if (!report.skillDelivery) return {};
+  const skillPath = `${report.skillDelivery.installDir}/${report.target.name}/SKILL.md`;
   type Read = NonNullable<EvidenceAudit["skillReads"]>[number];
   type Unavailable = Extract<Read["diagnostic"], { source: "unavailable" }>["reason"];
   let detection: ReturnType<typeof codexSkillReadProtocol> = null;
@@ -153,20 +162,14 @@ function pairedSkillReadEvidence(
       metadata === undefined ? undefined : record(metadata, "plan executor").triggerDetection;
     const saved = record(executor, "manifest executor").triggerDetection;
     if (declared === undefined && saved === undefined) protocolProblem = "missing-protocol";
-    detection = codexSkillReadProtocol(
-      declared,
-      saved,
-      report.target.name,
-      `${report.skillDelivery.installDir}/${report.target.name}/SKILL.md`,
-    );
+    detection = codexSkillReadProtocol(declared, saved, report.target.name, skillPath);
   } catch {
     // An unusable observation declaration does not change the paired verdict.
   }
   const calls = new Map<string, Record<string, unknown> | null>();
-  const terminals = new Map<unknown, unknown>();
+  const terminals = new Map<unknown, Record<string, unknown>>();
   for (const event of ledger) {
-    if (event.event === "finished" || event.event === "failed")
-      terminals.set(event.call, event.event);
+    if (event.event === "finished" || event.event === "failed") terminals.set(event.call, event);
     if (event.event === "started" && event.role === "agent" && typeof event.workdir === "string") {
       const { trialDir: trial } = recordedTrialLocation(event.workdir);
       calls.set(trial, calls.has(trial) ? null : event);
@@ -183,7 +186,9 @@ function pairedSkillReadEvidence(
     )
       aliases.set(workspace.logical, aliases.has(workspace.logical) ? null : workspace.physical);
   }
-  return Array.from(receipts, ([prefix, r]): Read => {
+  const catalogs = new Map<string, CatalogObservation>();
+  const checkCatalog = plan.agent === "codex" && !!detection;
+  const skillReads = Array.from(receipts, ([prefix, r]): Read => {
     const [taskId, arm] = prefix.split("/") as [string, Read["arm"]];
     const path = `${prefix}/_transcript.jsonl`;
     const row = {
@@ -196,16 +201,15 @@ function pairedSkillReadEvidence(
           : r.skillTriggered === false
             ? "not-observed"
             : "unknown",
-      transcript: transcripts.has(path) ? path : null,
+      transcript: artifacts.has(path) ? path : null,
     } satisfies Omit<Read, "diagnostic">;
     const unavailable = (reason: Unavailable): Read => ({
       ...row,
       diagnostic: { source: "unavailable", reason },
     });
     const call = calls.get(prefix);
-    const ended = terminals.get(call?.call);
-    if (!r.executorInvoked || !call || (ended !== "finished" && ended !== "failed"))
-      return unavailable("missing-invocation");
+    const terminal = terminals.get(call?.call);
+    if (!r.executorInvoked || !call || !terminal) return unavailable("missing-invocation");
     if (!row.transcript) return unavailable("missing-transcript");
     if (!detection) return unavailable(protocolProblem);
     const workdir = call.workdir;
@@ -214,19 +218,57 @@ function pairedSkillReadEvidence(
     const alias = aliases.get(workdir);
     if (!absolute(workdir) || !absolute(alias)) return unavailable("missing-workspace");
     let sealed: string;
+    let installedSkillBody: string | undefined;
     try {
-      sealed = transcripts.read(path);
+      sealed = artifacts.read(path);
+      const installed = posix.join(recordedTrialLocation(workdir).workdir, skillPath);
+      if ((arm === "treatment" || report.baselineTarget) && artifacts.has(installed))
+        installedSkillBody = artifacts.read(installed);
     } catch {
       return unavailable("unreadable-transcript");
+    }
+    if (checkCatalog) {
+      const catalog = catalogObservation(
+        r.skillCatalog,
+        {
+          stdout: sealed,
+          workdir,
+          alias,
+          skillName: report.target.name,
+          skillPath,
+          startedAtMs: Date.parse(String(call.at)),
+          finishedAtMs: Date.parse(String(terminal.at)),
+        },
+        lookup,
+      );
+      if (catalog) catalogs.set(prefix, catalog);
     }
     return {
       ...row,
       diagnostic: {
         source: "offline",
-        ...diagnoseCodexSkillRead(sealed, detection, workdir, [alias], ended === "finished"),
+        ...diagnoseCodexSkillRead(
+          sealed,
+          detection,
+          workdir,
+          [alias],
+          terminal.event === "finished",
+          installedSkillBody,
+        ),
       },
     };
   });
+  if (!checkCatalog) return { skillReads };
+  const skillCatalogs = pairs.map(({ taskId, trial }) => ({
+    taskId,
+    trial,
+    ...compareSkillCatalogs(
+      catalogs.get(`${taskId}/baseline/trial-${trial}`),
+      catalogs.get(`${taskId}/treatment/trial-${trial}`),
+      !!report.baselineTarget,
+    ),
+  }));
+  return { skillReads, skillCatalogs };
 }
 
 /** Audit native hashes and recompute all-invocation accounting; replay clones deliveries. */
@@ -234,6 +276,7 @@ export async function auditEvaluation(
   value: unknown,
   runDir: string,
   options: { replay?: boolean; benchDir?: string } = {},
+  lookup?: CatalogLookup,
 ): Promise<EvidenceAudit> {
   const audit: EvidenceAudit = {
     verified: false,
@@ -336,6 +379,7 @@ export async function auditEvaluation(
     }
     if (details.agentPreflight !== undefined)
       assertRecordedAgentEnvironment(details.agentPreflight);
+    let skillRequest: string | undefined;
     if (details.reviewedPlan !== undefined) {
       const reviewed = record(details.reviewedPlan, "reviewed plan"),
         { sha256, ...data } = reviewed;
@@ -343,6 +387,18 @@ export async function auditEvaluation(
       assert.equal(data.kind, "skillfit.eval-plan");
       assert.equal(sha256Text(JSON.stringify(data)), sha256, "Reviewed plan hash changed.");
       const e = record(data.evaluation, "reviewed evaluation");
+      if (e.skillComparison !== undefined) {
+        assert.equal(e.mode, "installed");
+        const comparison = record(e.skillComparison, "reviewed Skill comparison");
+        audit.skillGoal = parseSkillGoal(comparison.goal);
+        if (audit.skillGoal === "explicit") {
+          assert.ok(
+            typeof comparison.request === "string" &&
+              comparison.request.includes(report.target.name),
+          );
+          skillRequest = comparison.request;
+        } else assert.equal(comparison.request, undefined);
+      }
       assert.deepEqual(
         e.measurementScope,
         details.measurementScope,
@@ -676,8 +732,20 @@ export async function auditEvaluation(
             if (pair[arm]!.executorInvoked) {
               const trialDir = `${task.id}/${arm}/trial-${trial}`;
               expectedAgentOrder.push(trialWorkdir(trialDir, workflow));
+              let promptSha256: string | undefined;
+              if (skillRequest) {
+                const path = `${trialDir}/_prompt.txt`;
+                assert.equal(typeof files[path], "string", "Missing requested-use prompt.");
+                const prompt = readFileSync(member(root, path), "utf8");
+                assert.ok(
+                  prompt.endsWith("\n" + skillRequest + "\n"),
+                  "Skill request missing from prompt.",
+                );
+                promptSha256 = sha256Text(prompt);
+              }
               expectedDispatches.push({
                 role: "agent",
+                promptSha256,
                 identity: { taskId: task.id, condition: arm, trial },
                 receipt: pair[arm]!,
               });
@@ -917,7 +985,7 @@ export async function auditEvaluation(
           assert.equal(
             event.promptSha256,
             expected.promptSha256,
-            "Judge invocation prompt hash differs from the call ledger.",
+            `${expected.role === "judge" ? "Judge" : "Agent"} invocation prompt hash differs from the call ledger.`,
           );
       }
     }
@@ -977,16 +1045,30 @@ export async function auditEvaluation(
           invoked + judgeCalls.filter((call) => call.executorInvoked).length === 0,
         "New model identity summary is missing.",
       );
-    audit.skillReads = pairedSkillReadEvidence(report, plan, raw.executor, budgetReceipts, ledger, {
-      has: (path) => typeof files[path] === "string",
-      read: (path) => readFileSync(member(root, path), "utf8"),
-    });
+    Object.assign(
+      audit,
+      pairedSkillEvidence(
+        report,
+        plan,
+        raw.executor,
+        budgetReceipts,
+        ledger,
+        {
+          has: (path) => typeof files[path] === "string",
+          read: (path) => readFileSync(member(root, path), "utf8"),
+        },
+        audit.pairs!,
+        lookup,
+      ),
+    );
     audit.verified = true;
   } catch (error) {
     audit.reasons.push(error instanceof Error ? error.message : String(error));
     audit.policyBound = false;
     delete audit.workflow;
     delete audit.skillReads;
+    delete audit.skillGoal;
+    delete audit.skillCatalogs;
   }
   return audit;
 }

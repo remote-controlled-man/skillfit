@@ -190,8 +190,12 @@ async function runTriggerTrial(
         "Benchmark Git initialization or reflog verification failed; trigger task was not executed.",
       );
     }
+    const options =
+      detection?.method === "skill-file-read-command" && observedSkill.files.includes("SKILL.md")
+        ? { ...runOptions, installedSkillBody: readFileSync(join(skillDest, "SKILL.md"), "utf8") }
+        : runOptions;
     executorInvoked = true;
-    const result = await plan.executor.run(prompt, runDir, runOptions);
+    const result = await plan.executor.run(prompt, runDir, options);
     output = result.output;
     rawOutput = result.rawOutput ?? null;
     modelIdentity = identityForResult(result, plan.executor.describe());

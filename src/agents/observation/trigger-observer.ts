@@ -163,6 +163,8 @@ export interface DetectionOptions {
   skillKey: string;
   identities: readonly string[];
   skillPaths: readonly string[];
+  /** From the verified installation for this trial, never inferred from the command. */
+  installedSkillBody?: string;
   workspace: ReadWorkspace;
   trackIssues?: boolean;
 }
@@ -336,7 +338,23 @@ export class TriggerObserver {
           return;
         }
       }
-      const command = readPaths(item.command, 0, this.options.workspace.windowsShell);
+      const { installedSkillBody, workspace, skillPaths } = this.options;
+      let command = readPaths(item.command, 0, workspace.windowsShell);
+      // Codex may double the backslashes in a quoted printf separator. Only retry
+      // that syntax with a complete matching return, keeping every other guard.
+      if (
+        !command &&
+        installedSkillBody?.trim() &&
+        typeof item.aggregated_output === "string" &&
+        item.aggregated_output.startsWith(installedSkillBody)
+      ) {
+        const normalized = item.command.replace(
+          /&&[ \t]*printf[ \t]+'(?:[^'\\]|\\\\[nrt])*'/g,
+          (separator) => separator.replaceAll("\\\\", "\\"),
+        );
+        const retry = readPaths(normalized, 0, workspace.windowsShell);
+        if (retry?.chained && matchingRead(retry.paths, skillPaths, workspace)) command = retry;
+      }
       if (!command) {
         this.malformed(line, "unsupported-command");
         return;
@@ -419,6 +437,7 @@ export function diagnoseCodexSkillRead(
   workdir: string,
   aliases: readonly string[],
   succeeded: boolean,
+  installedSkillBody?: string,
 ) {
   const observer = new TriggerObserver({
     wireShape: "codex-items",
@@ -426,6 +445,7 @@ export function diagnoseCodexSkillRead(
     skillKey: "",
     identities: detection.identities,
     skillPaths: detection.skillPaths,
+    installedSkillBody,
     workspace: { workdir, aliases, windowsShell: !workdir.startsWith("/") },
     trackIssues: true,
   });

@@ -71,6 +71,34 @@ test("compare with one Skill plans a capped installed vs no-install pair and no 
   assert.equal(existsSync(join(cwd, "runs")), false);
 });
 
+test("compare explains automatic discovery and flags sibling references without following them", (t) => {
+  const { cwd, skill, old, args, invoke } = revisions(t);
+  for (const path of [skill, old]) {
+    const file = join(path, "SKILL.md");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8") +
+        "See ../helper/SKILL.md and ../helper/SKILL.md. Skip ../<name>/SKILL.md.\n",
+    );
+  }
+  const sibling = join(cwd, "helper");
+  mkdirSync(sibling);
+  writeFileSync(join(sibling, "SKILL.md"), "PRIVATE CONTENT");
+  const request = [...args, "--task", "review-r1"];
+  const text = invoke(request, 0, true).stdout;
+  assert.match(text, /Automatic activation.*original task/i);
+  assert.match(text, /--goal explicit.*use/i);
+  assert.match(text, /--goal workflow.*rules/i);
+  assert.match(text, /possible dependency.*helper.*missing from.*fixture/i);
+  assert.doesNotMatch(text, /PRIVATE CONTENT/);
+  const result = JSON.parse(invoke([...request, "--goal", "auto", "--json"], 0, true).stdout);
+  const comparison = result.plan.evaluation.skillComparison;
+  assert.equal(comparison.goal, "auto");
+  assert.equal(comparison.request, undefined);
+  assert.deepEqual(comparison.tasks[0].missing, ["helper"]);
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
 test("compare previews exactly one installed pair, even without an agent", (t) => {
   const { cwd, args, invoke, old, skill } = revisions(t);
   mkdirSync(join(cwd, "code-review"));
@@ -86,6 +114,7 @@ test("compare previews exactly one installed pair, even without an agent", (t) =
   const plan = result.plan.evaluation;
   assert.equal(plan.mode, "installed");
   assert.equal(plan.baseline.sourceDir, old);
+  assert.match(plan.executor.detail, /--disable plugins --disable remote_plugin -$/);
   assert.equal(plan.target.sourceDir, skill);
   assert.deepEqual(plan.bench.taskIds, ["review-r1"]);
   assert.equal(plan.trials, 1);
@@ -109,6 +138,7 @@ test("compare lists tasks without guessing and explains the selected checks and 
   const review = invoke([...args, "--task", "review-r1"], 0, true).stdout;
   assert.match(review, /review-r1.*pricing/i);
   assert.match(review, /Pass.*3 seeded defects.*false positives/i);
+  assert.match(review, /Pass.*roundCents import/);
   assert.match(review, /exact post-PR file:line/);
   assert.match(review, /Answer.*seeded-bugs.mjs/);
   assert.match(review, /Old 1.*new 1.*ceiling 2/i);
@@ -119,6 +149,8 @@ test("compare lists tasks without guessing and explains the selected checks and 
   assert.match(review, /login.*unknown/i);
   assert.doesNotMatch(review, /--yes|--plan-sha/);
   const fix = invoke([...args, "--task", "ttl-cache", "--agent", "claude-code"], 0, true).stdout;
+  assert.match(fix, /no verified plugin isolation/i);
+  assert.doesNotMatch(fix, /--disable plugins|ask the CLI to disable plugins/i);
   assert.match(fix, /debugging.*ttl-cache/);
   assert.match(fix, /Pass.*expiry/i);
   assert.match(fix, /Files.*ttl-cache.mjs/);
@@ -160,6 +192,25 @@ test("one Skill can pick a review in the terminal and see the checks before spen
   assert.equal(existsSync(join(cwd, "runs")), false);
 });
 
+test("terminal goal selection and the eval handoff preserve requested use without spending", async (t) => {
+  const { cwd, skill, invoke } = setup(t);
+  const args = ["compare", skill];
+  const output = await chooseInTerminal(cwd, args, "explicit 1\n");
+  assert.match(output, /Goal +Requested use/);
+  assert.match(output, /Both prompts .*npm-first-run-offline.*SKILL.md/);
+  assert.match(output, /--goal workflow/);
+  assert.doesNotMatch(output, /\bundefined\b/);
+  assert.match(
+    invoke([...args, "--goal", "guess", "--task", "review-r1"], 1).stderr,
+    /--goal auto/,
+  );
+  assert.match(
+    invoke(["eval", skill, "--goal", "explicit", "--dry-run"], 1).stderr,
+    /requires --mode installed/,
+  );
+  assert.equal(existsSync(join(cwd, "runs")), false);
+});
+
 test("a global copy blocks the no-install control and a separate profile can preview the same task", (t) => {
   const { cwd, skill } = setup(t);
   const global = join(cwd, ".agents", "skills", "another-folder");
@@ -198,7 +249,13 @@ test("a global copy blocks the no-install control and a separate profile can pre
   assert.match(blocked, /compare .*--task review-r1 .*--dry-run/);
   assert.doesNotMatch(blocked, /skillfit eval|--yes|uninstall/);
   const ready = preview(clean, args);
+  const explicit = [...args, "--goal", "explicit"];
+  assert.match(preview(cwd, explicit), /compare .*--goal explicit .*--dry-run/);
+  assert.match(preview(clean, explicit), /eval .*--goal explicit .*--dry-run/);
   assert.match(ready, /Offline checks passed.*login unknown/);
+  assert.match(ready, /both runs.*plugins.*remote plugin catalog/i);
+  assert.match(ready, /plugin-dependent Skills/i);
+  assert.match(ready, /catalogs.*unknown.*offline/i);
   const handoff = ready.split("\n").find((line) => line.startsWith("skillfit eval "));
   assert.ok(handoff, ready);
   assert.doesNotMatch(handoff, /--baseline-skill|--yes/);
@@ -212,6 +269,12 @@ test("a global copy blocks the no-install control and a separate profile can pre
   assert.equal(plan.target.sourceDir, skill);
   assert.equal(plan.plannedCalls, 2);
   assert.equal(plan.judge, null);
+  assert.match(plan.executor.detail, /--disable plugins --disable remote_plugin -$/);
+  assert.equal(
+    plan.agentPreflight.checks.find((c: { code: string }) => c.code === "SKILL_ISOLATION").status,
+    "UNKNOWN",
+  );
+  assert.deepEqual(plan.agentPreflight.cost, { modelCalls: 0, cliInvocations: 0 });
   // A Skill directory named like a bundled bench is common. The retry is still
   // a compare command and must retain its bundled task guide.
   mkdirSync(join(cwd, "code-review"));

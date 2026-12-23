@@ -1,6 +1,13 @@
 import type { Condition } from "../../resources/contracts.js";
 export type PairOrder = "baseline-first" | "balanced";
 
+export type SkillGoal = "auto" | "explicit" | "workflow";
+
+export function parseSkillGoal(value: unknown): SkillGoal {
+  if (value === "auto" || value === "explicit" || value === "workflow") return value;
+  throw new Error("Choose --goal auto, explicit or workflow.");
+}
+
 /** Keep each pair adjacent; alternate the first arm across both tasks and trials. */
 export function pairConditions(
   order: PairOrder,

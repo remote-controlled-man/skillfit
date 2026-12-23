@@ -271,6 +271,7 @@ async function executePaired(
         ...(spendingBudget ? { spendingBudget } : {}),
         inputMode,
         ...(skillInstallDir ? { skillInstallDir, skillSearchDirs } : {}),
+        skillRequest: resolved.preview.skillComparison?.request,
         ocrToolPaths: Object.fromEntries(
           (resolved.preview.workflow ?? [])
             .filter((workflow) => isOcrArchive(workflow) && workflow.capture === "available")

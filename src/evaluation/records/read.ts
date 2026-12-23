@@ -17,13 +17,14 @@ import {
 } from "../measurement/invocation-costs.js";
 import type { CostPopulation } from "../measurement/costs.js";
 import type { EvalReportOptions } from "./contracts.js";
+import type { CatalogLookup } from "../../agents/observation/skill-catalog.js";
 export type { EvalReportOptions } from "./contracts.js";
 
-export async function readEvaluation(path: string, options: EvalReportOptions = {}) {
-  return readSavedEvaluation(path, options);
-}
-
-async function readSavedEvaluation(path: string, options: EvalReportOptions) {
+export async function readEvaluation(
+  path: string,
+  options: EvalReportOptions = {},
+  lookup?: CatalogLookup,
+) {
   if (!existsSync(resolve(path))) {
     throw new Error(
       `No saved evaluation at ${resolve(path)}: expected a run directory containing manifest.json, a saved manifest file, or a portable package directory.`,
@@ -50,10 +51,14 @@ async function readSavedEvaluation(path: string, options: EvalReportOptions) {
       },
     };
   }
-  return reportNativeEvaluation(path, options);
+  return reportNativeEvaluation(path, options, lookup);
 }
 
-async function reportNativeEvaluation(path: string, options: EvalReportOptions) {
+async function reportNativeEvaluation(
+  path: string,
+  options: EvalReportOptions,
+  lookup?: CatalogLookup,
+) {
   const single = await reportSingleArmEvaluation(path, options);
   if (single) {
     const spendingBudget = spendingBudgetReport(single.evidence.runDir);
@@ -112,7 +117,7 @@ async function reportNativeEvaluation(path: string, options: EvalReportOptions) 
     };
   }
   const data = readComponentJson(manifestPath);
-  const audit = await auditEvaluation(data.value, runDir, options);
+  const audit = await auditEvaluation(data.value, runDir, options, lookup);
   const policy = options.policyPath
     ? parseAcceptancePolicy(readComponentJson(resolve(options.policyPath)).value)
     : undefined;

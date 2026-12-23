@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { AgentSessions } from "../matrix.js";
 import { resolveHome, walkGlob } from "../../shared/local-files.js";
 import type { TokenUsage, UsageEvidence } from "../contracts.js";
+import { codexCatalog, type CatalogRequest } from "../observation/skill-catalog.js";
 
 const MAX_LOG_BYTES = 16 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -16,8 +17,7 @@ const canonical = (path: string): string => {
   }
 };
 
-/** Numeric-only, identity-bound snapshot. Internal rollout formats are best-effort. */
-export function probeCodexPartialUsage(options: {
+interface RolloutRequest {
   sessions: AgentSessions;
   stdout: string;
   workdir: string;
@@ -25,7 +25,9 @@ export function probeCodexPartialUsage(options: {
   finishedAtMs: number;
   homeDir?: string;
   env?: NodeJS.ProcessEnv;
-}): { tokens: TokenUsage; evidence: UsageEvidence } | undefined {
+}
+
+function readRollout(options: RolloutRequest) {
   if (options.sessions.wireShape !== "codex-rollout") return undefined;
   try {
     const ids = new Set<string>();
@@ -63,10 +65,40 @@ export function probeCodexPartialUsage(options: {
     if (!info.isFile() || info.size > MAX_LOG_BYTES) return undefined;
     const bytes = readFileSync(matches[0]!);
     if (bytes.length > MAX_LOG_BYTES) return undefined;
+    return { id, lines: bytes.toString("utf8").split(/\r?\n/) };
+  } catch {
+    return undefined;
+  }
+}
+
+export function probeCodexCatalog(
+  options: RolloutRequest & Omit<CatalogRequest, "alias"> & { alias?: string },
+) {
+  try {
+    const rollout = readRollout(options);
+    if (rollout)
+      return codexCatalog(rollout.lines, rollout.id, {
+        ...options,
+        alias: options.alias ?? canonical(options.workdir),
+      });
+  } catch {
+    // A missing or unsupported local catalog cannot invalidate the graded run.
+  }
+  return undefined;
+}
+
+/** Numeric-only, identity-bound snapshot. Internal rollout formats are best-effort. */
+export function probeCodexPartialUsage(
+  options: RolloutRequest,
+): { tokens: TokenUsage; evidence: UsageEvidence } | undefined {
+  try {
+    const rollout = readRollout(options);
+    if (!rollout) return undefined;
+    const { id, lines } = rollout;
     let identity = false;
     let identitySeen = false;
     let last: { tokens: Required<TokenUsage>; evidence: UsageEvidence } | undefined;
-    for (const line of bytes.toString("utf8").split(/\r?\n/)) {
+    for (const line of lines) {
       let event;
       try {
         event = JSON.parse(line);

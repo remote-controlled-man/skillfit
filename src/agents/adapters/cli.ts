@@ -6,7 +6,7 @@ import { getAgent } from "../matrix.js";
 import type { AgentSessions } from "../matrix.js";
 import { killTree, treeSpawnOptions } from "../../shared/process-tree.js";
 import { probeKimiSessionUsage } from "./kimi-usage.js";
-import { probeCodexPartialUsage } from "./codex-usage.js";
+import { probeCodexCatalog, probeCodexPartialUsage } from "./codex-usage.js";
 import { ExecutorFailure, type TokenUsage } from "../contracts.js";
 import { ExecutionDeadline, type ExecutionClock } from "../../shared/timing.js";
 import { currentSignal as evaluationSignal } from "../../shared/cancellation.js";
@@ -158,6 +158,7 @@ export class CliExecutor implements Executor {
       triggerSkillIdentities?: string[];
       triggerSkillPaths?: string[];
       trustProjectConfig?: boolean;
+      installedSkillComparison?: boolean;
       timeoutMs?: number | null;
     },
   ): CliExecutor {
@@ -187,8 +188,16 @@ export class CliExecutor implements Executor {
     if (!headless || headless.argv.length === 0) {
       throw new Error(`No default headless command template for agent "${agent.id}"`);
     }
+    const argv = [...(streamJson?.argv ?? headless.argv)];
+    if (opts?.installedSkillComparison && streamJson?.installedSkillPluginArgs) {
+      if (headless.promptVia !== "stdin" || argv.at(-1) !== "-")
+        throw new Error(
+          "Installed Skill plugin controls require a stdin CLI template ending in '-'.",
+        );
+      argv.splice(-1, 0, ...streamJson.installedSkillPluginArgs);
+    }
     return new CliExecutor({
-      argv: streamJson?.argv ?? headless.argv,
+      argv,
       modelIdentitySurface: streamJson?.modelIdentitySurface,
       streamJson: streamJson !== undefined,
       label: agent.id,
@@ -331,6 +340,7 @@ export class CliExecutor implements Executor {
                 skillKey: this.triggerSkillKey,
                 identities: this.triggerSkillIdentities,
                 skillPaths: this.triggerSkillPaths,
+                installedSkillBody: options?.installedSkillBody,
                 workdir,
               },
               succeeded,
@@ -507,6 +517,25 @@ export class CliExecutor implements Executor {
           return;
         }
         const result = parseResult(true);
+        if (
+          options?.observeCatalog &&
+          this.sessions?.wireShape === "codex-rollout" &&
+          this.triggerSkillName &&
+          this.triggerSkillPaths.length === 1 &&
+          this.wireShape === "codex-items"
+        ) {
+          result.skillCatalog = probeCodexCatalog({
+            sessions: this.sessions,
+            stdout,
+            workdir,
+            skillName: this.triggerSkillName,
+            skillPath: this.triggerSkillPaths[0]!,
+            startedAtMs,
+            finishedAtMs: Date.now(),
+            homeDir: this.homeDir,
+            env,
+          });
+        }
         // Capability from the matrix, not an agent name: this surface reports no usable token counts
         // in its transcript, so they are read from its session log afterwards. probeKimiSessionUsage
         // is currently the only implementation, which is why the flag is set on exactly one agent.

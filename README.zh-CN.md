@@ -102,7 +102,7 @@ Calls        Old 1 + new 1 = 2 agent calls, ceiling 2, judge off
 Live runs    Tokens and cost are uncapped.
 
 Task         code-review / review-r1  ·  Review a pricing change against its spec
-Pass         Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style or the percentOff calculation.
+Pass         Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style, the percentOff calculation, or the roundCents import.
 ```
 
 默认用 Codex。加 `--agent claude-code` 或 `--agent kimi-code` 可[切换助手](docs/guides/experiment-workflow.md#executor-capabilities)。用 `npx` 时，把输出命令里的 `skillfit` 换成 `npx skillfit@0.20.0`。

@@ -42,14 +42,54 @@ Installation alone does not establish a read.
 The preview runs neither the agent nor the grader. A live pair uses tokens for
 two agent sessions at most, with no judge and no token or cost cap.
 
+### Choose the question
+
+In this checkout, `compare` and positional `eval --mode installed` share
+`--goal`. In the menu, type a task number for the default or combine the goal
+and number, for example `explicit 1`. Each choice previews one pair.
+
+| Goal | Question | What both groups get |
+|---|---|---|
+| `auto` (default) | Will the agent open the Skill on its own? | Original task. Check that your prompt and rules do not already request the Skill. |
+| `explicit` | Does a direct request help on this task? | The same added instruction to read and use the named Skill if available. Compare the results alongside the recorded reads. |
+| `workflow` | Does the Skill help in my project setup? | Original task with the same fixture rules and companion Skills. Declare workflow checks to verify individual steps. |
+
+For `workflow`, select a trusted local bench. Each selected task needs project
+rules, a companion Skill or declared workflow checks. For example, place
+`AGENTS.md` and `.agents/skills/helper/SKILL.md` under the Codex task fixture.
+Keep the evaluated Skill outside the fixture. Skillfit copies the fixture to
+both workspaces. It does not import your global setup or check that the agent
+followed a rule merely because the file is present.
+
+The preview looks for literal sibling references such as `../helper/SKILL.md`
+in either version. A missing match is advisory. Check the reference before
+spending. Skillfit never follows it into a neighboring directory or installs a
+dependency for you. Other tools and implicit dependencies may still be required.
+The JSON plan records the goal, any added request and each task's shared context
+under `plan.evaluation.skillComparison`. For a single-arm read test without
+outcome grading, use `eval --mode trigger`.
+
+### Check the profile
+
 If a global copy blocks the comparison, keep it installed. Use the same clean
 profile for both groups. The suggested POSIX retry creates a temporary directory
 and changes the environment for that command only. For Codex, keep the
 `HOME="$skillfit_home" CODEX_HOME="$skillfit_home"` prefix for subsequent
 commands in that shell, including the printed `eval --dry-run`. On Windows use
 a separate profile without the Skill and check any `CODEX_HOME` override.
-Confirm login separately in the chosen profile before spending. Project rules,
-plugins and other inherited settings may still affect both groups.
+Confirm login separately in the chosen profile before spending.
+
+In this checkout, installed Codex comparisons request `--disable plugins` and
+`--disable remote_plugin` for both runs. This keeps a plugin cache populated by
+the first run from giving only the second run extra Skills when the CLI honors
+the flags. The overrides apply to those processes only. A Skill that depends on
+a plugin may lose required tools. Trigger, injected-prompt and rules/MCP runs
+keep their usual plugin settings.
+
+The preview shows the planned controls. It cannot confirm CLI support, managed
+policy or the actual catalogs. Built-in Skills, user settings and project rules
+may still affect a run. Check the [catalog comparison](../reference/evaluation-reports.md#skill-and-plugin-catalogs)
+before attributing a difference to the Skill.
 
 ## Plan before spending
 

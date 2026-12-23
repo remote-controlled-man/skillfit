@@ -5,7 +5,7 @@ import type { NativeDiffDescriptor } from "../targets/native-diff.js";
 import type { SessionOptions } from "../records/contracts.js";
 import type { EvaluationTarget } from "../../resources/contracts.js";
 import type { Executor } from "../../agents/contracts.js";
-import type { InputMode, PairOrder } from "../measurement/paired-contract.js";
+import type { InputMode, PairOrder, SkillGoal } from "../measurement/paired-contract.js";
 import type { SpendingBudget } from "../execution/budget.js";
 import type { AgentEnvironmentPreflight } from "../../agents/preflight.js";
 import type { CASE_PREFLIGHT_POLICY } from "./preflight-error.js";
@@ -15,6 +15,17 @@ import type { ControlSuite } from "../../bench/controls.js";
 import type { WorkflowExpectation } from "../../bench/contracts.js";
 
 export interface EvalPreview {
+  skillComparison?: {
+    goal: SkillGoal;
+    request?: string;
+    references: string[];
+    tasks: {
+      taskId: string;
+      rules: string[];
+      companions: string[];
+      missing: string[];
+    }[];
+  };
   measurementScope?: MeasurementScope;
   workflow?: ({ taskId: string; fixture: string } & WorkflowExpectation & {
       capture: "available" | "unavailable" | "fixture" | "trigger-only";
@@ -66,6 +77,7 @@ export interface EvalOptions {
   skillPath: string;
   /** Previous complete Skill version; available only in installed mode. */
   baselineSkillPath?: string;
+  goal?: SkillGoal;
   bench?: string;
   taskIds?: string[];
   trials?: number;

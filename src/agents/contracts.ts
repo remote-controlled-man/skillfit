@@ -1,6 +1,7 @@
 import type { ModelIdentity, ModelIntent } from "./observation/model-identity.js";
 import type { ExecutionTiming } from "../shared/timing.js";
 import type { TriggerDetection, TriggerEvidence } from "./observation/trigger-contract.js";
+import type { SkillCatalog } from "./observation/skill-catalog.js";
 export interface TokenUsage {
   input?: number;
   output?: number;
@@ -16,6 +17,10 @@ export interface TokenBudgetLimits {
 }
 export interface ExecutorRunOptions {
   tokenBudget?: TokenBudgetLimits;
+  /** Compare opening catalogs only for paired, installed Skill trials. */
+  observeCatalog?: boolean;
+  /** Local read evidence only. Never send this text in the prompt or persist it in receipts. */
+  installedSkillBody?: string;
   /** A disposable workspace's local tool adapter. */
   pathPrepend?: string;
 }
@@ -27,6 +32,7 @@ export interface ExecutorResult {
   output: string;
   tokens?: TokenUsage;
   skillTriggered?: boolean;
+  skillCatalog?: SkillCatalog;
   triggerDetection?: TriggerDetection;
   triggerEvidence?: TriggerEvidence;
   rawOutput?: string;

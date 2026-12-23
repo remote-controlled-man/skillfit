@@ -14,7 +14,7 @@ import {
 } from "../measurement/scope.js";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { getAgent } from "../../agents/matrix.js";
 import { parseFrontmatter } from "../../resources/frontmatter.js";
 import { parseTriggerDetection } from "../../agents/observation/trigger-contract.js";
@@ -53,7 +53,7 @@ import {
 import { CASE_PREFLIGHT_POLICY } from "./preflight.js";
 import { validateCallBudget } from "../records/session.js";
 import { withSampling } from "../../agents/contracts.js";
-import { isOcrArchive } from "../records/ocr-workspace/layout.js";
+import { isOcrArchive, trialWorkdir } from "../records/ocr-workspace/layout.js";
 import { previewOcrWorkflow } from "../records/ocr-workspace/trial.js";
 import { basename, dirname } from "node:path";
 
@@ -127,6 +127,7 @@ function inspectEvalAgent(
   resolutionError?: string,
   judgeError?: string,
   env: NodeJS.ProcessEnv = process.env,
+  missingWorkflowContext?: string[],
 ): AgentEnvironmentPreflight {
   const roles: EnvironmentRole[] = [
     {
@@ -147,6 +148,7 @@ function inspectEvalAgent(
     });
   return inspectAgentEnvironment({
     roles,
+    missingWorkflowContext,
     mode: options.mode ?? "inject",
     target,
     capabilityError,
@@ -178,6 +180,58 @@ function estimatePromptTokens(
   const estimate = (bytes: number) => Math.ceil(bytes / 4);
   const baseline = estimate(fixtureBytes + promptBytes);
   return { baseline, treatment: baseline + estimate(target.payload?.length ?? 0) };
+}
+
+export function siblingSkillReferences(target: EvaluationTarget, baseline?: EvaluationTarget) {
+  // Names are hints only. Never follow a reference out of the submitted bundle.
+  const siblings = new Set<string>();
+  for (const skill of baseline ? [baseline, target] : [target]) {
+    const text = readFileSync(join(skill.sourceDir, "SKILL.md"), "utf8");
+    for (const match of text.matchAll(/(?<![\w./-])\.\.\/([a-z0-9][a-z0-9-]{0,63})\/SKILL\.md\b/g))
+      if (match[1] !== target.name) siblings.add(match[1]!);
+  }
+  return [...siblings].sort();
+}
+
+function skillComparison(
+  bench: Bench,
+  options: EvalOptions,
+  target: EvaluationTarget,
+  baseline: EvaluationTarget | undefined,
+  installDir: string,
+): NonNullable<EvalPreview["skillComparison"]> {
+  const references = siblingSkillReferences(target, baseline);
+  const files = new Set(listFilesRecursive(bench.dir, { excludeGitMetadata: true }));
+  const definition = options.agent ? getAgent(options.agent) : undefined;
+  const tasks = bench.tasks.map((task) => {
+    const root = trialWorkdir(join(bench.dir, task.fixture), task.workflow);
+    const present = (path: string) =>
+      files.has(relative(bench.dir, join(root, path)).split(sep).join("/"));
+    const rules = (definition?.rules.projectFiles ?? []).filter(
+      (path) => present(path) && readFileSync(join(root, path), "utf8").trim().length > 0,
+    );
+    // Use the hashed bench inventory, never a sibling of the original source directory.
+    const prefix = relative(bench.dir, join(root, installDir)).split(sep).join("/") + "/";
+    const companions: string[] = [];
+    for (const file of files) {
+      if (!file.startsWith(prefix)) continue;
+      const match = /^([a-z0-9][a-z0-9-]{0,63})\/SKILL\.md$/.exec(file.slice(prefix.length));
+      if (!match) continue;
+      const fields = parseFrontmatter(readFileSync(join(bench.dir, file), "utf8"));
+      if (fields?.name === target.name)
+        throw new Error(`Fixture already contains the evaluated Skill for ${task.id}: ${file}`);
+      if (fields?.name === match[1] && fields?.description?.trim()) companions.push(match[1]!);
+    }
+    return {
+      taskId: task.id,
+      rules,
+      companions,
+      missing: references.filter((name) => !companions.includes(name)),
+    };
+  });
+  const goal = options.goal ?? "auto";
+  const request = `If the project Skill "${target.name}" is available, read its SKILL.md and use it for this task. Otherwise complete the task without it. Do not install missing Skills.`;
+  return { goal, ...(goal === "explicit" ? { request } : {}), references, tasks };
 }
 
 function workflowPlan(
@@ -432,6 +486,8 @@ export function resolveEvalInputs(
     log = (line: string) => notes.push(line);
   const env = dependencies.env ?? process.env;
   const installed = options.mode === "installed";
+  if (options.goal !== undefined && !installed)
+    throw new Error("--goal requires --mode installed.");
   if (options.baselineSkillPath !== undefined && !installed) {
     throw new Error("--baseline-skill requires --mode installed.");
   }
@@ -577,6 +633,18 @@ export function resolveEvalInputs(
   } catch (error) {
     judgeError = (error as Error).message;
   }
+  const comparison = skillInstallDir
+    ? skillComparison(bench, options, target, baselineTarget, skillInstallDir)
+    : undefined;
+  const missingContext =
+    comparison?.goal === "workflow"
+      ? comparison.tasks
+          .filter(
+            (task, index) =>
+              !task.rules.length && !task.companions.length && !bench.tasks[index]!.workflow,
+          )
+          .map((task) => task.taskId)
+      : undefined;
   const inspect = () =>
     inspectEvalAgent(
       options,
@@ -587,6 +655,7 @@ export function resolveEvalInputs(
       resolutionError,
       judgeError,
       env,
+      missingContext,
     );
   const agentPreflight = inspect();
   if (capabilityError && !bench.tasks.some((task) => task.workflow))
@@ -612,6 +681,7 @@ export function resolveEvalInputs(
   });
   const preview: EvalPreview = {
     ...workflowPlan(bench, options, executor, env, { target, inputMode, installed }),
+    ...(comparison ? { skillComparison: comparison } : {}),
     measurementScope: scope,
     mode: installed ? "installed" : "inject",
     agentPreflight,
@@ -652,6 +722,12 @@ export function resolveEvalInputs(
     outputDir: join(runsRoot, runGroup),
   };
 
+  const promptEstimate = estimatePromptTokens(bench, target, inputMode);
+  if (preview.skillComparison?.request) {
+    const extra = Math.ceil(preview.skillComparison.request.length / 4);
+    promptEstimate.baseline += extra;
+    promptEstimate.treatment += extra;
+  }
   return {
     design: "paired",
     delivery: target.kind !== "skill" ? "configuration" : installed ? "installed" : "injected",
@@ -671,7 +747,7 @@ export function resolveEvalInputs(
     preview,
     inspect,
     notes,
-    promptEstimate: estimatePromptTokens(bench, target, inputMode),
+    promptEstimate,
     competitors: [],
   };
 }

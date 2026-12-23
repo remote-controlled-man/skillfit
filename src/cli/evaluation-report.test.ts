@@ -84,8 +84,9 @@ async function fixture(t: TestContext, ids: string[]) {
       };
     },
   };
-  const cli = (path: string, flags: string[] = []) =>
+  const cli = (path: string, flags: string[] = [], env = process.env) =>
     spawnSync(process.execPath, [CLI, "report", "eval", path, ...flags], {
+      env,
       encoding: "utf8",
       timeout: 30_000,
     });
@@ -150,6 +151,165 @@ test("revision report leads with regressions and connects audited checks to both
   assert.deepEqual(observedFiles(run, "manifest.json"), before);
   assert.equal(f.cli(run, ["--json"]).stdout, jsonBefore.stdout);
   assert.equal(f.calls(), 6, "reading reports makes no additional executor calls");
+});
+
+test("paired report checks the two actual Codex catalogs independently of Skill reads", async (t) => {
+  const f = await fixture(t, ["catalog"]);
+  const sessions = join(f.root, "sessions", "2026", "01", "02");
+  mkdirSync(sessions, { recursive: true });
+  const env = { ...process.env, CODEX_HOME: f.root };
+  writeFileSync(
+    join(f.skill, "SKILL.md"),
+    "---\nname: subject\ndescription: Subject.\n---\nReview.\n",
+  );
+  const protocol = triggerDetection(
+    "codex-items",
+    ["subject"],
+    ["project-skills/subject/SKILL.md"],
+  );
+  const files: string[] = [];
+  await runEval({
+    skillPath: f.skill,
+    bench: f.bench,
+    mode: "installed",
+    agent: "codex",
+    skillInstallDir: "project-skills",
+    executor: {
+      describe: () => ({ kind: "cli", model: "offline", triggerDetection: protocol }),
+      run: async (_prompt, workdir) => {
+        const treatment = basename(dirname(workdir!)) === "treatment";
+        const id = `11111111-1111-4111-8111-11111111111${treatment ? 2 : 1}`;
+        const file = join(sessions, `rollout-example-${id}.jsonl`);
+        files[Number(treatment)] = file;
+        const root = treatment ? "r4" : "r0";
+        const text = [
+          "<skills_instructions>",
+          "## Skills",
+          "### Skill roots",
+          `- \`${root}\` = \`/private/skills\``,
+          `- \`r1\` = \`${workdir}/project-skills\``,
+          "- `r2` = `/private/plugins/cache/market/widgets/2.0/skills`",
+          "### Available skills",
+          `- shared: Private description (file: ${root}/shared/SKILL.md)`,
+          ...(treatment
+            ? [
+                "- subject: Subject (file: r1/subject/SKILL.md)",
+                "- widgets:one: Private description (file: r2/one/SKILL.md)",
+                "- widgets:two: Private description (file: r2/two/SKILL.md)",
+              ]
+            : []),
+          "</skills_instructions>",
+        ].join("\n");
+        writeFileSync(
+          file,
+          [
+            {
+              type: "session_meta",
+              timestamp: new Date().toISOString(),
+              payload: { id, cwd: workdir },
+            },
+            {
+              type: "response_item",
+              payload: {
+                type: "message",
+                role: "developer",
+                content: [{ type: "input_text", text }],
+              },
+            },
+            { type: "response_item", payload: { type: "message", role: "user", content: [] } },
+          ]
+            .map((row) => JSON.stringify(row))
+            .join("\n"),
+        );
+        return {
+          output: "skillfit-ok",
+          rawOutput:
+            JSON.stringify({ type: "thread.started", thread_id: id }) +
+            '\n{"type":"turn.completed"}',
+        };
+      },
+    },
+    trials: 1,
+    runsRoot: f.runsRoot,
+    runGroup: "legacy",
+    dryRun: false,
+    yes: true,
+    log: () => {},
+  });
+  const run = join(f.runsRoot, "legacy");
+  const before = observedFiles(run, "manifest.json");
+  const json = () => {
+    const result = f.cli(run, ["--json"], env);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const result = json();
+  assert.equal(result.evidence.verified, true, JSON.stringify(result.evidence.reasons));
+  const pair = result.evidence.skillCatalogs?.[0];
+  assert.equal(pair?.status, "different");
+  assert.equal(pair.baseline.skills, 1);
+  assert.equal(pair.treatment.skills, 4);
+  assert.deepEqual(pair.otherSkills, { added: 2, removed: 0 });
+  assert.deepEqual(pair.pluginSources, { added: 1, removed: 0 });
+  assert.equal(pair.treatment.source, "local-session");
+  assert.equal(pair.treatment.line, 2);
+  const text = f.cli(run, [], env).stdout;
+  assert.match(
+    text.split("## Statistical readout")[0]!,
+    /Attribution limited.*2 additional Skills/,
+  );
+  assert.match(text, /Next: .*plugin/i);
+  assert.doesNotMatch(text + JSON.stringify(pair), /Private description|widgets|\/private\/skills/);
+  const treatment = files[1]!;
+  const original = readFileSync(treatment, "utf8");
+  writeFileSync(treatment, original.replace("shared: Private description", "shared: Private"));
+  const shortened = json().evidence.skillCatalogs[0];
+  assert.deepEqual(shortened.otherSkills, { added: 2, removed: 0 });
+  assert.equal(shortened.changedDescriptions, 1);
+  const clean = original.replace(/- widgets:[^\\]+\\n/g, "");
+  writeFileSync(treatment, clean);
+  const aligned = json();
+  assert.equal(aligned.evidence.skillCatalogs[0].status, "matched");
+  assert.deepEqual(aligned.evidence.skillReads, result.evidence.skillReads);
+  assert.deepEqual(aligned.acceptance, result.acceptance);
+  assert.doesNotMatch(f.cli(run, [], env).stdout, /Attribution limited/);
+  const globalSubject = "- subject: Also installed globally (file: r0/subject/SKILL.md)\\n";
+  const baseline = readFileSync(files[0]!, "utf8");
+  writeFileSync(
+    files[0]!,
+    baseline.replace("</skills_instructions>", globalSubject + "</skills_instructions>"),
+  );
+  writeFileSync(
+    treatment,
+    clean.replace(
+      "</skills_instructions>",
+      globalSubject.replace("r0", "r4") + "</skills_instructions>",
+    ),
+  );
+  const conflict = json().evidence.skillCatalogs[0];
+  assert.equal(conflict.status, "different");
+  assert.equal(conflict.baseline.sameNameElsewhere, true);
+  writeFileSync(files[0]!, baseline);
+  writeFileSync(treatment, clean.replace("r1/subject/", "r4/subject/"));
+  const misplaced = json().evidence.skillCatalogs[0];
+  assert.equal(misplaced.unexpectedTarget, true);
+  assert.deepEqual(misplaced.otherSkills, { added: 1, removed: 0 });
+  for (const invalid of [
+    original.replace('"cwd":', '"cwd":"/unrelated","other":'),
+    original.replace("</skills_instructions>", ""),
+    original.replace('"developer"', '"user"'),
+  ]) {
+    writeFileSync(treatment, invalid);
+    const unmatched = json().evidence.skillCatalogs[0];
+    assert.equal(unmatched.status, "unknown");
+    assert.equal(unmatched.treatment, null);
+    assert.equal(unmatched.otherSkills, undefined);
+  }
+  rmSync(treatment);
+  const missing = f.cli(run, [], env).stdout;
+  assert.match(missing, /Catalog comparison unknown.*CODEX_HOME/);
+  assert.doesNotMatch(missing, /Attribution limited|Catalogs match outside target/);
+  assert.deepEqual(observedFiles(run, "manifest.json"), before);
 });
 
 test("paired report explains saved Skill reads from sealed transcript evidence", async (t) => {

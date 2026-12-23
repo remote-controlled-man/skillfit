@@ -18,6 +18,8 @@ import {
 import { efficiencyEvidence } from "./efficiency.js";
 import type { SkillReadTraceIssue } from "../../agents/observation/trigger-observer.js";
 import type { TriggerEvidence } from "../../agents/observation/trigger-contract.js";
+import type { compareSkillCatalogs } from "../../agents/observation/skill-catalog.js";
+import type { SkillGoal } from "./paired-contract.js";
 
 export interface PairedSkillReadEvidence {
   taskId: string;
@@ -55,6 +57,8 @@ export interface EvidenceAudit {
   replayRequested: boolean;
   policyBound: boolean;
   skillReads?: PairedSkillReadEvidence[];
+  skillGoal?: SkillGoal;
+  skillCatalogs?: (ReturnType<typeof compareSkillCatalogs> & { taskId: string; trial: number })[];
   workflow?: (WorkflowSummary & {
     taskId: string;
     trial: number;
