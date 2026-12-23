@@ -44,7 +44,7 @@ two agent sessions at most, with no judge and no token or cost cap.
 
 ### Choose the question
 
-In this checkout, `compare` and positional `eval --mode installed` share
+Starting in 0.21.0, `compare` and positional `eval --mode installed` share
 `--goal`. In the menu, type a task number for the default or combine the goal
 and number, for example `explicit 1`. Each choice previews one pair.
 
@@ -79,7 +79,7 @@ commands in that shell, including the printed `eval --dry-run`. On Windows use
 a separate profile without the Skill and check any `CODEX_HOME` override.
 Confirm login separately in the chosen profile before spending.
 
-In this checkout, installed Codex comparisons request `--disable plugins` and
+Starting in 0.21.0, installed Codex comparisons request `--disable plugins` and
 `--disable remote_plugin` for both runs. This keeps a plugin cache populated by
 the first run from giving only the second run extra Skills when the CLI honors
 the flags. The overrides apply to those processes only. A Skill that depends on
