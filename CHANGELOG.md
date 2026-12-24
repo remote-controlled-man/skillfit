@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.21.1 — Grade the final Codex reply
+
+- Fix a grading error in new Codex CLI runs where progress messages could
+  make a valid JSON answer fail a verifier. Skillfit now uses explicit final
+  answers or, when those are absent, a completed unlabelled message at the
+  end of the turn. The raw transcript still includes progress.
+- Replaying an existing run keeps its saved answer.
+
 ## 0.21.0 — Choose what a Skill comparison measures
 
 - Use `compare --goal auto` (default) to check spontaneous reads, `explicit` to

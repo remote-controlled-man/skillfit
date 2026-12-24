@@ -22,7 +22,7 @@ skillfit 是一款 Skill A/B 测试工具，支持 Codex CLI、Claude Code 和 K
 只需 Node.js 22 或更高版本。无需准备 Skill、密钥或登录账号，**模型调用为零**。
 
 ```bash
-npx skillfit@0.21.0 demo
+npx skillfit@0.21.1 demo
 ```
 
 <p align="center">
@@ -69,7 +69,7 @@ Quality evidence is inconclusive. These answers are simulated.
 **只有一份 Skill。** 选一道题，预览不装、安装各跑一次的计划。把路径换成包含 `SKILL.md` 的目录。
 
 ```bash
-npx skillfit@0.21.0 compare ./my-skill
+npx skillfit@0.21.1 compare ./my-skill
 ```
 
 如果全局同名 Skill 可能影响两组，按提示[换用独立环境重试](docs/guides/experiment-workflow.md#preview-one-skill)。
@@ -77,7 +77,7 @@ npx skillfit@0.21.0 compare ./my-skill
 **有两个版本。** 把下面的路径换成两个完整的 Skill 目录，**旧版在前，新版在后**。两份 `SKILL.md` 里的 `name` 要相同，目录内容要有差异。
 
 ```bash
-npx skillfit@0.21.0 compare ./skill-old ./skill-new
+npx skillfit@0.21.1 compare ./skill-old ./skill-new
 ```
 
 从菜单选一道题，或加上 [`--bench ./my-bench`](docs/guides/bench-authoring.md) 用自己的题。**`compare` 只预览**，不调用模型、不评分、不写文件。
@@ -105,7 +105,7 @@ Task         code-review / review-r1  ·  Review a pricing change against its sp
 Pass         Find all 3 seeded defects (error handling, discount boundary, missing tests) with exact post-PR file:line citations. Avoid false positives about loop style, the percentOff calculation, or the roundCents import.
 ```
 
-默认用 Codex。加 `--agent claude-code` 或 `--agent kimi-code` 可[切换助手](docs/guides/experiment-workflow.md#executor-capabilities)。用 `npx` 时，把输出命令里的 `skillfit` 换成 `npx skillfit@0.21.0`。
+默认用 Codex。加 `--agent claude-code` 或 `--agent kimi-code` 可[切换助手](docs/guides/experiment-workflow.md#executor-capabilities)。用 `npx` 时，把输出命令里的 `skillfit` 换成 `npx skillfit@0.21.1`。
 
 </details>
 
@@ -115,19 +115,19 @@ Pass         Find all 3 seeded defects (error handling, discount boundary, missi
 把原始需求存到 `issue.md`，将 `fix_sha` 设为 `./project` 中包含修复和回归测试的提交号。`eval` 后面跟新版，`--baseline-skill` 后面跟旧版。
 
 ```bash
-npx skillfit@0.21.0 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
+npx skillfit@0.21.1 eval ./skill-new --baseline-skill ./skill-old --prepare ./comparison --from-commit "$fix_sha" --source-dir ./project --prompt-file ./issue.md --agent codex --dry-run
 ```
 
 核对文件和[本地检查](docs/reference/eval-component.md#prepare-a-first-revision-comparison)。把 `--dry-run` 换成 `--yes` 后会新建工作区并执行检查，默认使用 `node --test`。再预览这组对比。
 
 ```bash
-npx skillfit@0.21.0 eval --request ./comparison/request.json --dry-run
+npx skillfit@0.21.1 eval --request ./comparison/request.json --dry-run
 ```
 
 只有另行[确认并执行真实评测](docs/guides/experiment-workflow.md#plan-before-spending)，才会调用模型并生成这份对比报告。运行结束后用下面的命令查看。
 
 ```bash
-npx skillfit@0.21.0 report eval ./comparison/runs/revision-001
+npx skillfit@0.21.1 report eval ./comparison/runs/revision-001
 ```
 
 </details>
@@ -167,12 +167,12 @@ npx skillfit@0.21.0 report eval ./comparison/runs/revision-001
 <details>
 <summary>从源码构建，查看示例报告</summary>
 
-这份[固定版本的源码](docs/README.md#choose-your-build)已包含三种对比模式，构建后显示 0.20.0。下面的源码示例均在构建后的仓库根目录运行。
+这份[固定版本的源码](docs/README.md#choose-your-build)已包含 Codex 最终回答提取修复，构建后显示 0.21.0。下面的源码示例均在构建后的仓库根目录运行。
 
 ```bash
 git clone https://github.com/remote-controlled-man/skillfit.git
 cd skillfit
-git switch --detach 99df01065beea9f122a7f2a1efa3a5a1aab2690a
+git switch --detach c611c6c57990e43cd422cfa541b9b5517b268165
 npm ci
 npm run build
 node dist/cli.js --help
