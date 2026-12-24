@@ -628,6 +628,8 @@ function parseStreamJsonTranscript(
   succeeded: boolean,
 ): StreamJsonTranscript {
   const textParts: string[] = [];
+  const codexFinal: string[] = [];
+  let codexFallback: string | undefined;
   const observer = skillName === undefined ? null : new TriggerObserver(options);
   let recognizedAny = false;
   let finalText: string | undefined;
@@ -644,10 +646,10 @@ function parseStreamJsonTranscript(
     try {
       event = JSON.parse(line);
     } catch {
-      observer?.malformed();
-      continue;
+      event = null;
     }
     if (typeof event !== "object" || event === null) {
+      codexFallback = undefined;
       observer?.malformed();
       continue;
     }
@@ -696,11 +698,24 @@ function parseStreamJsonTranscript(
         }
       }
     }
+    if (options.wireShape && options.wireShape !== "codex-items") continue;
     if (
-      (!options.wireShape || options.wireShape === "codex-items") &&
-      record.type === "turn.completed"
+      record.type === "thread.started" ||
+      record.type === "turn.started" ||
+      record.type === "turn.failed"
     ) {
       recognizedAny = true;
+      codexFinal.length = 0;
+      codexFallback = undefined;
+    }
+    if (record.type === "turn.completed") {
+      recognizedAny = true;
+      // Older Codex item streams omit phase even on progress messages. Only
+      // use the terminal message of a completed turn when no final parts exist.
+      if (codexFinal.length) textParts.push(codexFinal.join("\n"));
+      else if (codexFallback) textParts.push(codexFallback);
+      codexFinal.length = 0;
+      codexFallback = undefined;
       usageTurns++;
       const usage = record.usage;
       if (typeof usage === "object" && usage !== null) {
@@ -727,21 +742,22 @@ function parseStreamJsonTranscript(
         }
       }
     }
-    if (
-      (!options.wireShape || options.wireShape === "codex-items") &&
-      (record.type === "item.completed" || record.type === "item.started")
-    ) {
+    if (record.type === "item.completed" || record.type === "item.started") {
       recognizedAny = true;
+      codexFallback = undefined;
       const item = record.item;
       if (typeof item === "object" && item !== null) {
         const itemRecord = item as Record<string, unknown>;
         if (
           record.type === "item.completed" &&
           itemRecord.type === "agent_message" &&
+          (itemRecord.status === undefined || itemRecord.status === "completed") &&
           typeof itemRecord.text === "string" &&
           itemRecord.text !== ""
         ) {
-          textParts.push(itemRecord.text);
+          if (itemRecord.phase === "final_answer") codexFinal.push(itemRecord.text);
+          else if (itemRecord.phase === undefined || itemRecord.phase === null)
+            codexFallback = itemRecord.text;
         }
       }
     }

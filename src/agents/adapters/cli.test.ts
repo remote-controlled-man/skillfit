@@ -839,3 +839,90 @@ test("out-of-band token usage is a matrix capability, not an agent id in the har
     assert.ok(!source.includes(`"${id}"`), `executors/cli.ts hardcodes the agent id "${id}"`);
   }
 });
+
+const codexDelivery = new CliExecutor({
+  argv: [process.execPath, "-e", PASSTHROUGH_SCRIPT],
+  shell: false,
+  wireShape: "codex-items",
+  streamJson: true,
+});
+
+function codexMessage(text: string, phase?: string) {
+  return { type: "item.completed", item: { type: "agent_message", text, phase } };
+}
+
+test("Codex delivery uses the terminal unlabelled message and preserves the whole transcript", async () => {
+  const transcript = toNdjson([
+    { type: "turn.started" },
+    codexMessage("Checking the files."),
+    { type: "item.completed", item: { type: "command_execution", exit_code: 0 } },
+    codexMessage("Checking the test."),
+    codexMessage('{"decision":"approve"}'),
+    { type: "turn.completed", usage: { input_tokens: 21, output_tokens: 9 } },
+  ]);
+  const result = await codexDelivery.run(transcript, process.cwd());
+  assert.equal(result.output, '{"decision":"approve"}');
+  assert.equal(result.rawOutput, transcript);
+  assert.deepEqual(result.tokens, { input: 21, output: 9 });
+});
+
+test("Codex delivery prefers explicit final parts and never grades commentary", async () => {
+  const transcript = toNdjson([
+    codexMessage("Unlabelled progress"),
+    codexMessage("Part one", "final_answer"),
+    codexMessage("Part two", "final_answer"),
+    codexMessage("Progress only", "commentary"),
+    { type: "turn.completed" },
+    codexMessage("Not an answer", "commentary"),
+    { type: "turn.completed" },
+    codexMessage("Last turn"),
+    { type: "turn.completed" },
+  ]);
+  const result = await codexDelivery.run(transcript, process.cwd());
+  assert.equal(result.output, "Part one\nPart two\nLast turn");
+});
+
+test("Codex delivery keeps unfinished or superseded messages in raw evidence only", async () => {
+  const transcript = toNdjson([
+    codexMessage("I will run a command"),
+    { type: "item.completed", item: { type: "command_execution", exit_code: 0 } },
+    { type: "turn.completed" },
+    codexMessage("Next step"),
+    codexMessage("Update", "commentary"),
+    { type: "turn.completed" },
+    codexMessage("Before an empty reply"),
+    codexMessage(""),
+    { type: "turn.completed" },
+    codexMessage("Interrupted", "final_answer"),
+    { type: "turn.started" },
+    { type: "turn.completed" },
+    codexMessage("No matching turn completion"),
+  ]);
+  const result = await codexDelivery.run(transcript, process.cwd());
+  assert.equal(result.output, "");
+  assert.equal(result.rawOutput, transcript);
+});
+
+test("Codex delivery does not promote earlier progress across a damaged terminal item", async () => {
+  const transcript = [
+    JSON.stringify(codexMessage("Working on it")),
+    '{"type":"item.completed","item":',
+    JSON.stringify({ type: "turn.completed", usage: { input_tokens: 5, output_tokens: 4 } }),
+  ].join("\n");
+  const result = await codexDelivery.run(transcript, process.cwd());
+  assert.equal(result.output, "");
+  assert.equal(result.rawOutput, transcript);
+  assert.deepEqual(result.tokens, { input: 5, output: 4 });
+});
+
+test("Codex delivery accepts null phase but never a failed final message", async () => {
+  const transcript = toNdjson([
+    { type: "item.completed", item: { type: "agent_message", phase: null, text: "Kept" } },
+    { type: "turn.completed" },
+    codexMessage("Progress before failure"),
+    { type: "item.completed", item: { type: "agent_message", status: "failed", text: "Invalid" } },
+    { type: "turn.completed" },
+  ]);
+  const result = await codexDelivery.run(transcript, process.cwd());
+  assert.equal(result.output, "Kept");
+});

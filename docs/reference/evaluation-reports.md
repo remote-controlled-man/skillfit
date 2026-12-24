@@ -451,6 +451,14 @@ distinguishes Codex's complete reader set from Kimi's missing cache partition an
 Claude's missing token reader. Historical receipts remain unchanged; this does not
 recover token counts from old plain-text runs.
 
+For new Codex CLI runs, Skillfit collects `final_answer` messages from each
+completed turn in order. When a turn has no explicit final parts, it uses
+the last completed item only if it is an unlabelled `agent_message`. A later
+tool call, empty message or broken terminal item can leave a turn without
+gradable text. Progress stays in the raw transcript. An unlabelled terminal
+message is a fallback and cannot prove the author's intent. Replaying a
+saved run still grades its recorded delivery without extracting a new one.
+
 Cached input is the cache-read subset already included in input; adding it to
 input would double-count. `uncachedInput = input - cachedInput` only when both
 counts are present and `0 <= cachedInput <= input`. Uncached tokens can include
