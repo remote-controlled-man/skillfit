@@ -168,6 +168,10 @@ authentication have not been machine-verified. Codex observes a literal `SKILL.m
   directory alias). Drive-qualified Windows paths may contain literal 8.3 names such as `RUNNER~1`;
   home expansion remains unsupported. With POSIX `&&` chains, each command must be recognized and
   the completed command event must record exit code zero. Quoted `&&` stays inside its argument.
+  For a POSIX `;` list, the last exit code alone cannot confirm earlier reads. The detector
+  accepts a successful list of plain single-file `cat` commands only when a path matches the
+  registered Skill and the combined return contains the complete installed `SKILL.md` text
+  with no visible `cat` error. Missing body evidence and other list forms remain unknown.
   For a Codex transcript that doubles backslashes in a single-quoted `printf` separator,
   the detector can normalize escaped newlines, carriage returns and tabs if the command output
   starts with the complete installed `SKILL.md` text. The chain must still resolve to a literal

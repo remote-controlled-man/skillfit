@@ -68,7 +68,12 @@ function readPaths(command: string, depth: number, windowsShell: boolean): ReadC
   return { paths, chained };
 }
 
-function readCommand(command: string, depth: number, windowsShell: boolean): ReadCommand | null {
+function readCommand(
+  command: string,
+  depth: number,
+  windowsShell: boolean,
+  plainCatOnly = false,
+): ReadCommand | null {
   let args: string[];
   try {
     args = parseCommand(command);
@@ -76,6 +81,8 @@ function readCommand(command: string, depth: number, windowsShell: boolean): Rea
     return null;
   }
   const executablePath = args.shift()!;
+  if (plainCatOnly && (!/^(?:(?:\/usr)?\/bin\/)?cat$/.test(executablePath) || args.length !== 1))
+    return null;
   if (!windowsShell && executablePath.includes("\\")) return null;
   const executable = executablePath
     .replaceAll("\\", "/")
@@ -124,6 +131,37 @@ function readCommand(command: string, depth: number, windowsShell: boolean): Rea
     )
     ? { paths: args, chained: false }
     : null;
+}
+
+// A POSIX list reports only the last exit status. Never infer a read from its
+// command alone. Limit the extra syntax to literal cat commands so that shell
+// control flow, output-producing builtins and quoted mentions stay ambiguous.
+function confirmedCatList(
+  command: string,
+  output: unknown,
+  { installedSkillBody: body, skillPaths, workspace }: DetectionOptions,
+): ReadCommand | null {
+  if (
+    !command.includes(";") ||
+    !body?.trim() ||
+    typeof output !== "string" ||
+    !output.includes(body) ||
+    output.includes("cat: ")
+  )
+    return null;
+  const wrapper = /^(?:(?:\/usr)?\/bin\/)?(?:ba|z)?sh[ \t]+-l?c[ \t]+(['"])(.*)\1$/.exec(
+    command.trim(),
+  );
+  if (!wrapper && workspace.windowsShell) return null;
+  const script = wrapper?.[2] ?? command;
+  if (/[\\&|<>$`#\r\n\0]/.test(script) || (wrapper && script.includes(wrapper[1]!))) return null;
+  const paths: string[] = [];
+  for (const part of script.split(";")) {
+    const read = readCommand(part, 0, false, true);
+    if (read?.paths.length !== 1) return null;
+    paths.push(read.paths[0]!);
+  }
+  return matchingRead(paths, skillPaths, workspace) ? { paths, chained: true } : null;
 }
 
 export function observesSkillRead(
@@ -340,6 +378,7 @@ export class TriggerObserver {
       }
       const { installedSkillBody, workspace, skillPaths } = this.options;
       let command = readPaths(item.command, 0, workspace.windowsShell);
+      command ??= confirmedCatList(item.command, item.aggregated_output, this.options);
       // Codex may double the backslashes in a quoted printf separator. Only retry
       // that syntax with a complete matching return, keeping every other guard.
       if (
