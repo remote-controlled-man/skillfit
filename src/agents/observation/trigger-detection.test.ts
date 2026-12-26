@@ -336,6 +336,58 @@ test("Codex confirms escaped printf separators only with a successful registered
   assert.equal(detect({}, "").status, "unknown");
 });
 
+test("Codex confirms a semicolon list only with the full registered Skill in its successful return", () => {
+  const path = ".agents/skills/review/SKILL.md";
+  const body = "---\nname: review\n---\nCheck the public contract.\n";
+  const command = `/bin/zsh -lc 'cat GUIDE.md; cat ${path}; cat changes.diff'`;
+  const item = {
+    type: "command_execution",
+    command,
+    status: "completed",
+    exit_code: 0,
+    aggregated_output: "Other instructions.\n" + body + "diff --git a/file b/file\n",
+  };
+  const detect = (changes = {}, extra = { installedSkillBody: body }) =>
+    observe(
+      "codex-items",
+      [{ type: "item.completed", item: { ...item, ...changes } }, { type: "turn.completed" }],
+      true,
+      extra,
+    );
+  assert.deepEqual(detect(), {
+    status: "observed",
+    complete: true,
+    matchedIdentity: "review",
+    eventLines: [2],
+  });
+  // A successful last command cannot attest to the preceding reads.
+  for (const changes of [
+    { exit_code: 1 },
+    { status: "failed" },
+    { exit_code: undefined },
+    { aggregated_output: undefined },
+    { aggregated_output: "cat: " + path + ": No such file or directory\nother text" },
+    { aggregated_output: body + "cat: " + path + ": Permission denied\n" },
+    { aggregated_output: "no newline" + "cat: " + path + ": Permission denied\n" + body },
+    { command: command.replace("cat " + path, "cat -n " + path) },
+    { command: command.replace("cat " + path, "cat ../" + path) },
+    { command: command.replace("cat " + path, "cat $HOME/" + path) },
+    { command: command.replace("cat GUIDE.md", 'cat "ignored; cat example"') },
+    { aggregated_output: body.slice(0, -4) },
+    { aggregated_output: body.replace("public", "private") },
+    { command: command.replace(path, "other/" + path) },
+    { command: command.replace("cat GUIDE.md", "cd elsewhere") },
+    { command: command.replace("cat GUIDE.md", "echo sample") },
+    { command: command.replace("cat changes.diff", "cat changes.diff | head") },
+    { command: command.replace(";", ";;") },
+    { command: `sh -c 'echo "cat GUIDE.md; cat ${path}; cat changes.diff"'` },
+    { command: command.replace("/bin/zsh -lc", "pwsh -Command") },
+  ])
+    assert.equal(detect(changes).status, "unknown", JSON.stringify(changes));
+  assert.equal(detect({}, { installedSkillBody: "" }).status, "unknown");
+  assert.equal(observesSkillRead(command, [path], "/repo"), null);
+});
+
 test("Codex does not infer a Skill read from an explicitly failed standalone command", () => {
   const command = "cat .agents/skills/review/SKILL.md";
   const completed = (outcome: { status?: string; exit_code?: number }) => ({

@@ -138,7 +138,7 @@ to the transcript and omits the recorded command text. An absent or incomplete
 trace, missing protocol, unsupported command, or failed standalone read can
 leave the status unknown.
 
-For [escaped separators in Codex command chains](metrics.md#l1--trigger-quality-activation), the offline
+For [escaped separators and semicolon-separated Codex reads](metrics.md#l1--trigger-quality-activation), the offline
 diagnosis checks the returned text against that trial's sealed installation. It never loads
 the current user's Skill to fill a gap in historical evidence.
 
