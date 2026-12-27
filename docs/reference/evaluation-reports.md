@@ -138,9 +138,10 @@ to the transcript and omits the recorded command text. An absent or incomplete
 trace, missing protocol, unsupported command, or failed standalone read can
 leave the status unknown.
 
-For [escaped separators and semicolon-separated Codex reads](metrics.md#l1--trigger-quality-activation), the offline
-diagnosis checks the returned text against that trial's sealed installation. It never loads
-the current user's Skill to fill a gap in historical evidence.
+Starting in 0.21.2, offline diagnosis can also confirm a Skill read in a
+[semicolon-separated list of Codex commands](metrics.md#l1--trigger-quality-activation).
+As with escaped separators, it checks the returned text against that trial's sealed
+installation. It never loads the current user's Skill to fill a gap in historical evidence.
 
 The JSON report carries these rows in `evidence.skillReads`. The offline
 diagnosis does not replace the original observation or enter the graded counts
