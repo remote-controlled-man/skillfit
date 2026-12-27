@@ -31,12 +31,12 @@
 
 ## Choose your build
 
-Use Node.js 22 or later. The examples here target [skillfit 0.21.1 on npm](https://www.npmjs.com/package/skillfit).
-Run `npx skillfit@0.21.1 --help` to see the commands available in that package.
+Use Node.js 22 or later. The examples here target [skillfit 0.21.2 on npm](https://www.npmjs.com/package/skillfit).
+Run `npx skillfit@0.21.2 --help` to see the commands available in that package.
 
 Source guides use `npm run build` and `node dist/cli.js`. The standalone driver and
-the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/c611c6c57990e43cd422cfa541b9b5517b268165).
-It includes the Codex final reply fix. It reports 0.21.0 because it predates the version bump.
+the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/b4830a765cf237f1d27172572b7ccd9b85c074e8).
+The snapshot contains the Codex read detection fix and reports 0.21.1 because it predates the version bump.
 
 For an older release, use its matching documentation, such as the
 [0.13.1 guide](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)

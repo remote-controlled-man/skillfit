@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.21.2 — Recognize verified Skill reads in Codex command lists
+
+- Fix an unknown read status when Codex reads several files with plain
+  `cat` commands separated by semicolons. Skillfit checks for a successful
+  command, the registered path, the full installed Skill text in the output
+  and no visible `cat` error. A zero exit code alone leaves the read unknown.
+- Offline diagnosis uses the saved installation and preserves the original
+  read status and verdict.
+
 ## 0.21.1 — Grade the final Codex reply
 
 - Fix a grading error in new Codex CLI runs where progress messages could
