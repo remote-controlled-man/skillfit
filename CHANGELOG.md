@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.22.0 — Reuse a Codex login and review saved answers
+
+- Opt into a dedicated Codex profile with `skillfit auth login`. Each
+  evaluation call gets a fresh temporary home and workspace. Check the
+  selected login with `skillfit auth status`.
+- Preview an independent review with `skillfit judge --dry-run`. A confirmed
+  review compares sealed answers in both anonymous orders without rerunning
+  the original tasks. Cursor CLI requires an explicit judge model.
+- Use `skillfit report judge` offline to see which regressions need a second
+  look. The report separates changed conclusions from differences in evidence
+  and keeps the original grades and adoption decision intact.
+
 ## 0.21.2 — Recognize verified Skill reads in Codex command lists
 
 - Fix an unknown read status when Codex reads several files with plain

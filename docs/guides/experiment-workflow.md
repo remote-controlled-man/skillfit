@@ -71,7 +71,7 @@ outcome grading, use `eval --mode trigger`.
 
 ### Check the profile
 
-For repeated Codex evaluations, opt in once from your usual home directory.
+With 0.22.0 or later, opt in once from your usual home directory to reuse a dedicated Codex login.
 Check `skillfit auth --help` first if you're running an older release.
 
 ```bash
