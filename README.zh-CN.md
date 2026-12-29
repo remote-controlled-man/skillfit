@@ -72,7 +72,7 @@ Quality evidence is inconclusive. These answers are simulated.
 npx skillfit@0.21.2 compare ./my-skill
 ```
 
-如果全局同名 Skill 可能影响两组，按提示[换用独立环境重试](docs/guides/experiment-workflow.md#preview-one-skill)。
+如果全局同名 Skill 可能影响两组，请[换用独立环境](docs/guides/experiment-workflow.md#check-the-profile)。支持 `skillfit auth` 的版本可用 `skillfit auth login` 登录一次，后续评测复用这份专属 Codex 登录。
 
 **有两个版本。** 把下面的路径换成两个完整的 Skill 目录，**旧版在前，新版在后**。两份 `SKILL.md` 里的 `name` 要相同，目录内容要有差异。
 

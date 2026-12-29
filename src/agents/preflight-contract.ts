@@ -4,6 +4,7 @@ export interface AgentEnvironmentCheck {
     | "MATRIX_CAPABILITY"
     | "EXECUTOR_INJECTED"
     | "AUTHENTICATION"
+    | "EVALUATION_PROFILE"
     | "SKILL_ISOLATION"
     | "SKILL_CONTEXT"
     | "GLOBAL_SKILL_CONFLICT"

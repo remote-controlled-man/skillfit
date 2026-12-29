@@ -53,7 +53,7 @@ export interface AgentHeadlessStreamJson {
   modelIdentitySurface?: "claude-assistant";
   argv: string[];
   triggerToolName?: string;
-  /** Disable plugin discovery in both arms of installed Skill comparisons only. */
+  /** Disable plugin discovery for installed Skill comparisons and dedicated profiles. */
   installedSkillPluginArgs?: string[];
   wireShape?: "flat-tool-call" | "content-blocks" | "codex-items";
   docs?: string;
@@ -62,6 +62,12 @@ export interface AgentHeadlessStreamJson {
 export interface AgentHeadless {
   runtime?: {
     versionArgv?: string[];
+    evaluationLogin?: {
+      login: string[];
+      status: string[];
+      disableMemory: string[];
+      docs: string;
+    };
     settings?: {
       file: string;
       format: "toml" | "json";
@@ -116,6 +122,8 @@ export interface AgentDef {
 export interface AgentMatrix {
   schemaVersion: number;
   verifiedAt: string;
+  /** Saved-answer judges only. Never advertise them as evaluation or installation targets. */
+  savedJudges?: { id: string; argv: string[]; dataDirEnv: string; docs: string }[];
   agents: AgentDef[];
 }
 

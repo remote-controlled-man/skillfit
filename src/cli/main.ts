@@ -2,6 +2,8 @@
 import { executorTimeoutArgument, executorDeadlineLabel } from "../agents/timeout.js";
 import { parseArgs } from "node:util";
 import { CLI_OPTIONS, USAGE, helpFor } from "./definition.js";
+import { manageLogin } from "../agents/evaluation-profile.js";
+import { confirm } from "./confirm.js";
 import { resolve } from "node:path";
 import {
   runBenchAdd,
@@ -20,6 +22,7 @@ import { runBundleExport } from "../composition.js";
 import { runDoctor } from "./doctor.js";
 import { runDemo } from "./demo.js";
 import { runCompare } from "./compare.js";
+import { runSavedJudge, runJudgeReport } from "./saved-judge.js";
 import { parseSkillGoal } from "../evaluation/measurement/paired-contract.js";
 import { type EvalOptions } from "./eval.js";
 import { runEvalCli } from "./eval-cli.js";
@@ -91,6 +94,30 @@ async function main(): Promise<void> {
   if (values.help || !command) {
     console.log(USAGE);
     return;
+  }
+  if (command === "report" && positionals[1] === "judge")
+    return runJudgeReport(positionals, values);
+  if (command === "judge") return runSavedJudge(positionals, values);
+  if (values["judge-model"] !== undefined)
+    throw new Error("--judge-model applies only to saved answers with skillfit judge.");
+  if (command === "auth") {
+    const [, action] = positionals;
+    if (positionals.length !== 2 || (action !== "login" && action !== "status"))
+      throw new Error("Usage: skillfit auth login|status [--profile-path <dir>]");
+    const allowed = action === "login" ? ["profile-path", "yes", "dry-run"] : ["profile-path"];
+    for (const [flag, value] of Object.entries(values))
+      if (value !== false && value !== undefined && !allowed.includes(flag))
+        throw new Error(`--${flag} is unsupported by auth ${action}`);
+    if (values["profile-path"]?.trim() === "")
+      throw new Error("--profile-path requires a directory.");
+    if (values.yes && values["dry-run"]) throw new Error("Choose --dry-run or --yes");
+    return manageLogin(action, {
+      path: values["profile-path"],
+      yes: !!values.yes,
+      dryRun: !!values["dry-run"],
+      confirm,
+      log: console.log,
+    });
   }
   if (values.goal !== undefined && command !== "compare" && command !== "eval")
     throw new Error("--goal applies only to compare and eval --mode installed.");

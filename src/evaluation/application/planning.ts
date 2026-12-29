@@ -5,6 +5,7 @@ import {
   resolveJudge,
   installedObservation,
   createAgentExecutor,
+  executorProfile,
   DEFAULT_API_TIMEOUT_MS,
 } from "../../agents/execution.js";
 import {
@@ -134,6 +135,7 @@ function inspectEvalAgent(
       role: "agent",
       definition: options.agent ? getAgent(options.agent) : undefined,
       executor: executor?.describe() ?? null,
+      profile: executorProfile(executor),
       injected: options.executor !== undefined,
       resolutionError,
     },
@@ -143,6 +145,7 @@ function inspectEvalAgent(
       role: "judge",
       definition: options.judgeAgent ? getAgent(options.judgeAgent) : undefined,
       executor: judge?.describe() ?? null,
+      profile: executorProfile(judge),
       injected: options.judgeExecutor != null,
       resolutionError: judgeError,
     });
@@ -337,6 +340,7 @@ function resolveTriggerInputs(
           ? [alias]
           : [];
       executor = createAgentExecutor(options.agent, {
+        evaluation: true,
         observedSkill: {
           required: true,
           name: skill.name,
@@ -373,7 +377,12 @@ function resolveTriggerInputs(
   assertEvaluationOutputLayout(join(runsRoot, runGroup), {
     benchDir: bench.dir,
     targetDirs: [skill.sourceDir],
+    profileDirs: [executorProfile(executor)?.dir],
   });
+  if (options.competeInstalled && executorProfile(executor))
+    throw new Error(
+      "--compete-installed cannot import personal Skills into a dedicated evaluation profile.",
+    );
   const competitors =
     options.competeInstalled && options.agent
       ? installedUserSkills(
@@ -678,6 +687,7 @@ export function resolveEvalInputs(
   assertEvaluationOutputLayout(join(runsRoot, runGroup), {
     benchDir: bench.dir,
     targetDirs: [target.sourceDir, ...(baselineTarget ? [baselineTarget.sourceDir] : [])],
+    profileDirs: [executorProfile(executor)?.dir, executorProfile(judge)?.dir],
   });
   const preview: EvalPreview = {
     ...workflowPlan(bench, options, executor, env, { target, inputMode, installed }),

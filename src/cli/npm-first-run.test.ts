@@ -32,7 +32,10 @@ function setup(t: TestContext) {
       cwd,
       encoding: "utf8",
       timeout: 30_000,
-      env: pure ? { PATH: "" } : { ...process.env, SKILLFIT_JUDGE: "0" },
+      // Without an explicit home, os.homedir() can still find a real saved login.
+      env: pure
+        ? { PATH: "", HOME: cwd, USERPROFILE: cwd }
+        : { ...process.env, SKILLFIT_JUDGE: "0" },
     });
     assert.equal(result.status, expected, result.stderr || result.stdout);
     return result;
@@ -241,6 +244,7 @@ test("a global copy blocks the no-install control and a separate profile can pre
   assert.match(blocked, /both groups/i);
   assert.ok(blocked.includes(global));
   assert.match(blocked, /CODEX_HOME/);
+  assert.match(blocked, /skillfit auth login once/);
   if (!windows) {
     const prefix = 'HOME="$skillfit_home" CODEX_HOME="$skillfit_home"';
     assert.ok(blocked.includes(`mktemp -d) && ${prefix} skillfit compare`));

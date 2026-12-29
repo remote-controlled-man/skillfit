@@ -71,6 +71,42 @@ outcome grading, use `eval --mode trigger`.
 
 ### Check the profile
 
+For repeated Codex evaluations, opt in once from your usual home directory.
+Check `skillfit auth --help` first if you're running an older release.
+
+```bash
+skillfit auth login --dry-run
+skillfit auth login
+skillfit auth status
+```
+
+Already signed in with a dedicated `CODEX_HOME`? Use
+`skillfit auth login --profile-path /absolute/path/to/eval-profile` instead
+of the first login. This checks [Codex login status](https://developers.openai.com/codex/auth/)
+and selects the directory in place. It never starts interactive login for a supplied
+path. Choose a trusted private directory (0700 on Unix) outside benches, Skills
+and runs. Keep personal rules, user Skills, hooks and subagents out of it.
+
+The default profile is `~/.skillfit/eval/codex/profile`. Only its selected path
+is recorded in `~/.skillfit/eval/codex/active.json`. Codex manages credentials
+in place. To stop using the selection, move that file aside between runs.
+This leaves the login intact. Without a selection, existing CLI behavior applies.
+
+Use `compare` and `eval` as usual. Previewing shows the profile but runs no
+login probe. A confirmed evaluation checks local status before dispatch.
+If that check fails, run `skillfit auth login` again. Local status cannot
+guarantee server acceptance. No fallback to personal API keys or another
+Codex profile is attempted on failed login.
+
+Each Codex evaluation call gets a fresh home and temporary directory and uses
+the experiment's separate workspaces. Skillfit requests disabled plugins, remote plugin discovery
+and memories. Codex settings, built-in Skills, caches and session logs in
+`CODEX_HOME` persist. This isolates normal discovery and workspace state,
+without providing an OS security boundary. Use trusted inputs and check actual
+catalogs in the report. The selection applies to Codex agents, Codex judges,
+trigger checks and calibration. Personal `--compete-installed` Skills are
+incompatible with this profile. Other agents and API executors are unchanged.
+
 If a global copy blocks the comparison, keep it installed. Use the same clean
 profile for both groups. The suggested POSIX retry creates a temporary directory
 and changes the environment for that command only. For Codex, keep the

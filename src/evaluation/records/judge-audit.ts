@@ -1,11 +1,17 @@
 import { assertModelIdentity } from "../../agents/observation/model-identity.js";
 import assert from "node:assert/strict";
 import { record } from "../../shared/json.js";
-import { parseJudgeScores, type JudgeCallReceipt } from "../measurement/judge-protocol.js";
+import type { SavedPair } from "./saved-answers.js";
+import { semanticOrder, semanticPrompt, semanticScore } from "../measurement/semantic-judge.js";
+import {
+  judgeOrder,
+  parseJudgeScores,
+  type JudgeCallReceipt,
+} from "../measurement/judge-protocol.js";
 import { sha256Text } from "../../shared/hash.js";
 
 /** Validate a retained judge receipt without executing a judge or reading current config. */
-export function judgeCallReceipt(value: unknown): JudgeCallReceipt {
+function readCall(value: unknown): JudgeCallReceipt {
   const r = record(value, "judge invocation receipt");
   assert.equal(r.schemaVersion, 1);
   assert.equal(r.kind, "skillfit.judge-call");
@@ -68,13 +74,59 @@ export function judgeCallReceipt(value: unknown): JudgeCallReceipt {
   assert.equal(typeof executor.model, "string");
   if (r.error === null) {
     assert.equal(r.executorInvoked, true);
-    const scores = parseJudgeScores(r.output as string);
+  } else assert.equal(r.scores, null);
+  return r as unknown as JudgeCallReceipt;
+}
+
+export function judgeCallReceipt(value: unknown): JudgeCallReceipt {
+  const r = readCall(value);
+  if (r.error === null) {
+    const scores = parseJudgeScores(r.output);
     assert.deepEqual(
       r.scores,
       r.firstCondition === "baseline"
         ? { baseline: scores.a, treatment: scores.b }
         : { baseline: scores.b, treatment: scores.a },
     );
-  } else assert.equal(r.scores, null);
-  return r as unknown as JudgeCallReceipt;
+  }
+  return r;
+}
+
+// Rebuild the exact prompt and arm assignment instead of trusting the labels in review.json.
+export function savedJudgeOrder(
+  value: unknown,
+  pair: SavedPair,
+  planSha: string,
+  index: number,
+  executor: unknown,
+) {
+  const call = readCall(value);
+  const seed = planSha + ":" + pair.taskId + ":" + pair.trial;
+  const first = judgeOrder(seed)[index]!;
+  assert.equal(call.passed, true);
+  assert.equal(call.taskId, pair.taskId);
+  assert.equal(call.trial, pair.trial);
+  assert.equal(call.callIndex, index + 1);
+  assert.equal(call.seed, seed);
+  assert.equal(call.firstCondition, first);
+  const descriptor = record(executor, "judge executor");
+  assert.deepEqual(call.executor, { ...descriptor, sampling: descriptor.sampling ?? null });
+  const a = first === "baseline" ? pair.baselineOutput : pair.treatmentOutput;
+  const b = first === "baseline" ? pair.treatmentOutput : pair.baselineOutput;
+  // The final closing fence follows all untrusted task, evidence and answer text.
+  const nonce = [...call.prompt.matchAll(/<<<END ANSWER B ([0-9a-f]{16})>>>/g)].at(-1)?.[1];
+  assert.ok(nonce);
+  assert.equal(call.prompt, semanticPrompt(pair.prompt, pair.criteria, pair.evidence, a, b, nonce));
+  const order = semanticOrder(
+    call.output,
+    a,
+    b,
+    pair.evidence.map((e) => e.id),
+    first,
+  );
+  assert.deepEqual(call.scores, {
+    baseline: semanticScore(order.baseline),
+    treatment: semanticScore(order.treatment),
+  });
+  return order;
 }

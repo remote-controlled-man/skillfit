@@ -31,7 +31,11 @@ import {
 import { parseExecutorTimeoutSeconds } from "../../agents/timeout.js";
 import { assertEvaluationOutputLayout } from "../targets/output-layout.js";
 import { ExperimentSession, validateCallBudget, type SessionOptions } from "../records/session.js";
-import { createAgentExecutor } from "../../agents/execution.js";
+import {
+  createAgentExecutor,
+  executorProfile,
+  prepareAgentSession,
+} from "../../agents/execution.js";
 import { hashFileSet, listFilesRecursive, sha256File, sha256Text } from "../../shared/hash.js";
 import { throwIfCancelled as throwIfEvaluationInterrupted } from "../../shared/cancellation.js";
 import { assertInputModeSupported } from "../execution/prompt.js";
@@ -154,6 +158,7 @@ export function resolveCalibrationInputs(
       options.executor ??
       (definition
         ? createAgentExecutor(definition.id, {
+            evaluation: true,
             timeoutMs: executorTimeoutMs(executorTimeoutSeconds),
             observedSkill: { name: "calibration-none" },
           })
@@ -184,6 +189,7 @@ export function resolveCalibrationInputs(
           role: "agent",
           definition,
           executor: executor?.describe() ?? null,
+          profile: executorProfile(executor),
           injected: options.executor !== undefined,
           resolutionError:
             resolutionError ??
@@ -204,7 +210,10 @@ export function resolveCalibrationInputs(
     `calibrate-${(dependencies.now?.() ?? new Date()).toISOString().replace(/\D/g, "").slice(0, 17)}`;
   if (!RUN_GROUP_PATTERN.test(runGroup)) throw new Error(`Invalid run group: ${runGroup}`);
   const outputDir = join(runsRoot, runGroup);
-  assertEvaluationOutputLayout(outputDir, { benchDir: bench.dir });
+  assertEvaluationOutputLayout(outputDir, {
+    benchDir: bench.dir,
+    profileDirs: [executorProfile(executor)?.dir],
+  });
   if (existsSync(outputDir)) throw new Error(`Run group directory already exists: ${outputDir}`);
   const guardFiles = (options.guardFiles ?? []).map((file) => ({
     ...file,
@@ -398,6 +407,7 @@ export async function executeCalibration(
       agent: options.agent,
       injected: options.executor !== undefined,
       ...options.sessionOptions,
+      ...prepareAgentSession(executor),
       guardFiles: options.guardFiles,
       workspaces: bench.tasks.flatMap((task) =>
         Array.from({ length: plan.trials }, (_, index) =>

@@ -1,7 +1,24 @@
 {
   "$schema": "./agents.schema.json",
   "schemaVersion": 1,
-  "verifiedAt": "2026-12-23T15:54:06Z",
+  "verifiedAt": "2026-12-29T12:05:00Z",
+  "savedJudges": [
+    {
+      "id": "cursor",
+      "argv": [
+        "cursor-agent",
+        "--print",
+        "--mode",
+        "ask",
+        "--trust",
+        "--output-format",
+        "text",
+        "--model"
+      ],
+      "dataDirEnv": "CURSOR_DATA_DIR",
+      "docs": "https://cursor.com/changelog/cli-jan-16-2026"
+    }
+  ],
   "agents": [
     {
       "id": "claude-code",
@@ -130,6 +147,12 @@
         "partialUsageFromSessionLog": true,
         "runtime": {
           "versionArgv": ["codex", "--version"],
+          "evaluationLogin": {
+            "login": ["codex", "login"],
+            "status": ["codex", "login", "status"],
+            "disableMemory": ["--disable", "memories"],
+            "docs": "https://developers.openai.com/codex/auth/"
+          },
           "settings": {
             "file": "~/.codex/config.toml",
             "homeOverride": { "env": "CODEX_HOME", "relativePath": "config.toml" },

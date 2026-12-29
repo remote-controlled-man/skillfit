@@ -6,6 +6,7 @@ import { loadMatrix, type AgentDef } from "./matrix.js";
 import { parseFrontmatter } from "../resources/frontmatter.js";
 import type { EvaluationTarget } from "../resources/contracts.js";
 import type { ExecutorDescriptor } from "./contracts.js";
+import { activeProfile, type EvaluationProfile } from "./evaluation-profile.js";
 
 import type { AgentEnvironmentCheck, AgentEnvironmentPreflight } from "./preflight-contract.js";
 export type { AgentEnvironmentCheck, AgentEnvironmentPreflight } from "./preflight-contract.js";
@@ -15,6 +16,7 @@ export {
 } from "./preflight-contract.js";
 
 export interface EnvironmentRole {
+  profile?: EvaluationProfile;
   role: "agent" | "judge";
   definition?: AgentDef;
   executor: ExecutorDescriptor | null;
@@ -106,9 +108,7 @@ export function inspectAgentEnvironment(options: {
   homeDir?: string;
   env?: NodeJS.ProcessEnv;
 }): AgentEnvironmentPreflight {
-  const checks: AgentEnvironmentCheck[] = [],
-    env = options.env ?? process.env;
-  const home = options.homeDir ?? homedir();
+  const checks: AgentEnvironmentCheck[] = [];
   const names = new Set([options.target.name]);
   if (options.target.kind === "skill") {
     try {
@@ -121,6 +121,8 @@ export function inspectAgentEnvironment(options: {
     }
   }
   for (const role of options.roles) {
+    const env = role.profile?.env ?? options.env ?? process.env;
+    const home = role.profile?.homeDir ?? options.homeDir ?? homedir();
     const agent = role.definition;
     const add = (
       code: AgentEnvironmentCheck["code"],
@@ -225,6 +227,27 @@ export function inspectAgentEnvironment(options: {
         "UNKNOWN",
         "Final token/cache coverage cannot be confirmed offline for this API or injected executor; runtime spending guards still require complete final counters.",
       );
+    if (role.profile && agent) {
+      // A local case verifier can change the selected directory after the first preview.
+      try {
+        if (activeProfile(agent.id)?.dir !== role.profile.dir)
+          throw new Error("The selected evaluation profile changed.");
+        add(
+          "EVALUATION_PROFILE",
+          "INFO",
+          "Dedicated Codex profile. Each call gets a fresh HOME and temp directory and asks Codex to disable plugins and memories. Check login with skillfit auth status.",
+          null,
+          [role.profile.dir],
+        );
+      } catch (error) {
+        add(
+          "EVALUATION_PROFILE",
+          "FAIL",
+          (error as Error).message,
+          "Check skillfit auth status and prepare a fresh preview.",
+        );
+      }
+    }
     add(
       "AUTHENTICATION",
       "UNKNOWN",

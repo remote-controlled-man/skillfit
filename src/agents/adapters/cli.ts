@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { getAgent } from "../matrix.js";
+import { withJudgeData, withTrialHome, type EvaluationProfile } from "../evaluation-profile.js";
 import type { AgentSessions } from "../matrix.js";
 import { killTree, treeSpawnOptions } from "../../shared/process-tree.js";
 import { probeKimiSessionUsage } from "./kimi-usage.js";
@@ -24,6 +25,9 @@ import {
 } from "../observation/trigger-detection.js";
 
 export interface CliExecutorOptions {
+  requestedModel?: string;
+  judgeDataDirEnv?: string;
+  profile?: EvaluationProfile;
   modelIdentitySurface?: "claude-assistant";
   argv: string[];
   label?: string;
@@ -93,6 +97,8 @@ export function quoteShellArg(arg: string): string {
 }
 
 export class CliExecutor implements Executor {
+  private readonly requestedModel?: string;
+  private readonly judgeDataDirEnv?: string;
   private readonly modelIdentitySurface?: "claude-assistant";
   private readonly argv: string[];
   private readonly label: string;
@@ -105,6 +111,7 @@ export class CliExecutor implements Executor {
   private readonly partialUsageFromSessionLog: boolean;
   private readonly sessions?: AgentSessions;
   private readonly homeDir?: string;
+  readonly profile?: EvaluationProfile;
   private readonly triggerSkillName?: string;
   private readonly streamJson: boolean;
   private readonly triggerToolName: string;
@@ -123,6 +130,8 @@ export class CliExecutor implements Executor {
       throw new Error('CliExecutor promptVia "file" requires a non-empty promptFile');
     }
     this.modelIdentitySurface = options.modelIdentitySurface;
+    this.requestedModel = options.requestedModel;
+    this.judgeDataDirEnv = options.judgeDataDirEnv;
     this.argv = [...options.argv];
     this.label = options.label ?? options.argv[0] ?? "cli";
     this.timeoutMs = options.timeoutMs === undefined ? DEFAULT_CLI_TIMEOUT_MS : options.timeoutMs;
@@ -134,6 +143,7 @@ export class CliExecutor implements Executor {
     this.partialUsageFromSessionLog = options.partialUsageFromSessionLog ?? false;
     this.sessions = options.sessions;
     this.homeDir = options.homeDir;
+    this.profile = options.profile;
     this.triggerSkillName = options.triggerSkillName;
     this.streamJson = options.streamJson ?? options.triggerSkillName !== undefined;
     this.triggerToolName = options.triggerToolName ?? DEFAULT_TRIGGER_TOOL_NAME;
@@ -159,6 +169,7 @@ export class CliExecutor implements Executor {
       triggerSkillPaths?: string[];
       trustProjectConfig?: boolean;
       installedSkillComparison?: boolean;
+      profile?: EvaluationProfile;
       timeoutMs?: number | null;
     },
   ): CliExecutor {
@@ -189,15 +200,17 @@ export class CliExecutor implements Executor {
       throw new Error(`No default headless command template for agent "${agent.id}"`);
     }
     const argv = [...(streamJson?.argv ?? headless.argv)];
-    if (opts?.installedSkillComparison && streamJson?.installedSkillPluginArgs) {
+    if ((opts?.installedSkillComparison || opts?.profile) && streamJson?.installedSkillPluginArgs) {
       if (headless.promptVia !== "stdin" || argv.at(-1) !== "-")
         throw new Error(
           "Installed Skill plugin controls require a stdin CLI template ending in '-'.",
         );
       argv.splice(-1, 0, ...streamJson.installedSkillPluginArgs);
     }
+    if (opts?.profile) argv.splice(-1, 0, ...opts.profile.disableMemory);
     return new CliExecutor({
       argv,
+      profile: opts?.profile,
       modelIdentitySurface: streamJson?.modelIdentitySurface,
       streamJson: streamJson !== undefined,
       label: agent.id,
@@ -234,8 +247,8 @@ export class CliExecutor implements Executor {
     // The headless CLI surfaces in the matrix expose no seed or temperature knob.
     return {
       kind: "cli",
-      model: "cli-configured",
-      modelIntent: { schemaVersion: 1, configured: null, requested: null },
+      model: this.requestedModel ?? "cli-configured",
+      modelIntent: { schemaVersion: 1, configured: null, requested: this.requestedModel ?? null },
       ...(this.modelIdentitySurface ? { modelIdentitySurface: this.modelIdentitySurface } : {}),
       detail: `${this.label}: ${this.argv.join(" ")}${this.projectTrustConfigArg ? " (trusts each disposable project for config loading)" : ""}`,
       sampling: null,
@@ -252,6 +265,17 @@ export class CliExecutor implements Executor {
   }
 
   run(prompt: string, workdir: string, options?: ExecutorRunOptions): Promise<ExecutorResult> {
+    const run = (env: NodeJS.ProcessEnv) => this.runWithEnvironment(prompt, workdir, options, env);
+    if (this.judgeDataDirEnv) return withJudgeData(this.judgeDataDirEnv, run);
+    return this.profile ? withTrialHome(this.profile, run) : run({ ...process.env, ...this.env });
+  }
+
+  private runWithEnvironment(
+    prompt: string,
+    workdir: string,
+    options: ExecutorRunOptions | undefined,
+    env: NodeJS.ProcessEnv,
+  ): Promise<ExecutorResult> {
     if (
       (options?.tokenBudget && !this.supportsLiveTokenBudget) ||
       (this.timeoutMs === null && !options?.tokenBudget)
@@ -305,7 +329,6 @@ export class CliExecutor implements Executor {
     // instead of asking Node to concatenate a separate argv, which is deprecated as DEP0190.
     const spawnCommand = this.shell ? spawnArgv.join(" ") : (spawnArgv[0] ?? command);
     const spawnArgs = this.shell ? [] : spawnArgv.slice(1);
-    const env = { ...process.env, ...this.env };
     if (options?.pathPrepend)
       env.PATH = [options.pathPrepend, env.PATH].filter(Boolean).join(delimiter);
     return new Promise((resolvePromise, rejectPromise) => {
@@ -359,7 +382,7 @@ export class CliExecutor implements Executor {
               startedAtMs,
               finishedAtMs: Date.now(),
               homeDir: this.homeDir,
-              env: { ...process.env, ...this.env },
+              env,
             }) ?? budgetSnapshot;
           // Read once more after termination: retain observed in-flight overshoot, never
           // replace a more complete public counter with a smaller local snapshot.
@@ -431,7 +454,7 @@ export class CliExecutor implements Executor {
           startedAtMs,
           finishedAtMs: Date.now(),
           homeDir: this.homeDir,
-          env: { ...process.env, ...this.env },
+          env,
         });
         if (!snapshot) return; // Missing/stale observations never imply zero or final usage.
         const { input, cachedInput, output } = snapshot.tokens;
