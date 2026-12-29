@@ -57,7 +57,7 @@ export function judgeOrder(seed: string): [Condition, Condition] {
   return first === "baseline" ? ["baseline", "treatment"] : ["treatment", "baseline"];
 }
 
-function fence(label: "A" | "B", nonce: string, body: string): string {
+export function fence(label: "A" | "B", nonce: string, body: string): string {
   return [
     `Answer ${label}:`,
     `<<<BEGIN ANSWER ${label} ${nonce}>>>`,

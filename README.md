@@ -72,7 +72,7 @@ Each run creates a new `runs/demo-…/report.md`. Find `summarize-s1` under **Ru
 npx skillfit@0.21.2 compare ./my-skill
 ```
 
-If a global copy could reach both groups, [retry in a separate profile](docs/guides/experiment-workflow.md#preview-one-skill).
+If a global copy could reach both groups, [use a separate profile](docs/guides/experiment-workflow.md#check-the-profile). In builds with `skillfit auth`, run `skillfit auth login` once to reuse a dedicated Codex login across evaluations.
 
 **Two versions.** Point to two complete Skill directories, **old first**. Both `SKILL.md` files must declare the same `name` and the directories must differ.
 

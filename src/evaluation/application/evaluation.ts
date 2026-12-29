@@ -14,6 +14,7 @@ import type { EvaluationTarget, SkillBundle } from "../../resources/contracts.js
 import { throwIfCancelled as throwIfEvaluationInterrupted } from "../../shared/cancellation.js";
 import { checkEvalCases } from "./preflight.js";
 import { assertAgentEnvironment, assertAgentEnvironmentUnchanged } from "../../agents/preflight.js";
+import { prepareAgentSession } from "../../agents/execution.js";
 import { assertBenchClaimSupported } from "../measurement/scope.js";
 import {
   resolveEvalInputs,
@@ -306,6 +307,14 @@ export async function executeEvalPlan(
     throw new Error("Plan changed before execution; no calls allowed.");
   assertCurrent?.(current.preview);
   assertBenchClaimSupported(current.preview.measurementScope!);
+  assertAgentEnvironment(current.preview.agentPreflight);
+  current.options = {
+    ...current.options,
+    sessionOptions: {
+      ...current.options.sessionOptions,
+      ...prepareAgentSession(current.executor, current.judge),
+    },
+  };
   presentation.resolved?.(current);
   current.options.onPlan?.(current.preview);
   return current.design === "trigger"

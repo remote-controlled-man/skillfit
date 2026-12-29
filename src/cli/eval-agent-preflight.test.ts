@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -784,4 +785,277 @@ test("saved preflight survives changed machine inputs and portable replay withou
   assert.deepEqual(JSON.parse(child.stdout).agentPreflight, result.agentPreflight);
   assert.deepEqual(JSON.parse(child.stdout).costs, result.costs);
   assert.equal(f.calls(), 2);
+});
+
+function authFixture(t: TestContext) {
+  const f = setup(t);
+  const log = join(f.root, "auth-calls.jsonl");
+  const shim = join(f.root, "fake.cjs");
+  writeFileSync(
+    f.binary,
+    process.platform === "win32"
+      ? `@echo off\r\n"${process.execPath}" "${shim}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${shim}" "$@"\n`,
+  );
+  writeFileSync(
+    shim,
+    `
+    const fs=require("node:fs"), path=require("node:path");
+    const args=process.argv.slice(2), home=process.env.HOME, profile=process.env.CODEX_HOME;
+    const ticket=path.join(profile,"fake-ticket");
+    fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({
+      args,home,profile,cwd:process.cwd(), key:process.env.OPENAI_API_KEY,tmp:require("node:os").tmpdir(),
+      installed:fs.existsSync(".agents/skills/actual-skill-name/SKILL.md"),
+    })+"\\n");
+    if (args[0]==="login") {
+      if(args[1]==="status"){
+        console.error("sensitive-status-output");
+        process.exit(fs.existsSync(ticket)?0:1);
+      }
+      fs.writeFileSync(ticket,"secret-test-value",{flag:"wx"});
+      process.exit(0);
+    }
+    if(args[0]==="--version"){console.log("synthetic 1.0.0");process.exit(0);}
+    if(args[0]!=="exec" || !fs.existsSync(ticket)) process.exit(9);
+    fs.writeFileSync(path.join(home,"seen"),"trial",{flag:"wx"});
+    fs.writeFileSync("trial-marker","trial",{flag:"wx"});
+    console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"OK"}}));
+    console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:5,cached_input_tokens:0,output_tokens:1}}));
+  `,
+  );
+  const invoke = (...args: string[]) =>
+    spawnSync(process.execPath, [CLI, ...args], {
+      cwd: f.root,
+      encoding: "utf8",
+      timeout: 30000,
+      env: { ...f.env, PATH: f.bin + delimiter + process.env.PATH, OPENAI_API_KEY: "ambient-key" },
+    });
+  const calls = () =>
+    existsSync(log)
+      ? readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+  return { ...f, invoke, calls, shim };
+}
+
+function dedicatedPair(f: ReturnType<typeof authFixture>, group: string) {
+  const args = [
+    "eval",
+    f.skill,
+    "--agent",
+    "codex",
+    "--mode",
+    "installed",
+    "--bench",
+    f.bench,
+    "--task",
+    "t",
+    "--trials",
+    "1",
+    "--max-calls",
+    "2",
+    "--runs-root",
+    f.base.runsRoot!,
+    "--run-group",
+    group,
+    "--json",
+  ];
+  const before = f.calls();
+  const preview = f.invoke(...args, "--dry-run");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(f.calls(), before);
+  const { plan } = JSON.parse(preview.stdout);
+  const preflight = plan.evaluation.agentPreflight;
+  assert.equal(preflight.status, "ready");
+  assert.ok(preflight.checks.some((c: { code: string }) => c.code === "EVALUATION_PROFILE"));
+  assert.ok(
+    preflight.checks.some(
+      (c: { code: string; status: string }) =>
+        c.code === "AUTHENTICATION" && c.status === "UNKNOWN",
+    ),
+  );
+  return () => f.invoke(...args, "--yes", "--plan-sha", plan.sha256);
+}
+
+test("dedicated login survives two pairs while every arm gets a fresh HOME and workspace", (t) => {
+  const f = authFixture(t);
+  f.conflict();
+  const login = f.invoke("auth", "login", "--yes");
+  assert.equal(login.status, 0, login.stderr);
+  const before = f.calls();
+  const comparison = f.invoke("compare", f.skill, "--bench", f.bench, "--task", "t");
+  assert.equal(comparison.status, 0, comparison.stderr);
+  assert.match(comparison.stdout, /skillfit auth status/);
+  assert.doesNotMatch(comparison.stdout, /BLOCKED/);
+  assert.deepEqual(f.calls(), before);
+  for (const group of ["first", "second"]) {
+    const result = dedicatedPair(f, group)();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).evidence.verified, true);
+    assert.doesNotMatch(
+      result.stdout + result.stderr,
+      /secret-test-value|ambient-key|sensitive-status-output/,
+    );
+  }
+  const calls = f.calls(),
+    trials = calls.filter((c) => c.args[0] === "exec");
+  assert.equal(calls.filter((c) => c.args.join(" ") === "login").length, 1);
+  assert.equal(new Set(calls.map((c) => c.profile)).size, 1);
+  assert.ok(calls.every((c) => c.key === undefined));
+  assert.equal(trials.length, 4);
+  assert.equal(new Set(trials.map((c) => c.home)).size, 4);
+  assert.equal(new Set(trials.map((c) => c.cwd)).size, 4);
+  for (const offset of [0, 2])
+    assert.deepEqual(
+      trials
+        .slice(offset, offset + 2)
+        .map((c) => c.installed)
+        .sort(),
+      [false, true],
+    );
+  for (const trial of trials) {
+    assert.ok(!existsSync(trial.home));
+    assert.ok(!existsSync(trial.tmp));
+    for (const flag of ["plugins", "remote_plugin", "memories"])
+      assert.ok(trial.args.join(" ").includes("--disable " + flag));
+  }
+});
+
+test("dedicated profile is rechecked after the offline case verifier runs", (t) => {
+  const f = authFixture(t);
+  const login = f.invoke("auth", "login", "--yes");
+  assert.equal(login.status, 0, login.stderr);
+  const dir = f.calls()[0].profile;
+  const extra = join(dir, "skills", "late-extra");
+  writeFileSync(
+    f.verifier,
+    `import {mkdirSync} from "node:fs";mkdirSync(${JSON.stringify(extra)},{recursive:true});\n` +
+      readFileSync(f.verifier, "utf8"),
+  );
+  const result = dedicatedPair(f, "late-change")();
+  assert.ok(existsSync(extra));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /late-extra/);
+  assert.ok(!f.calls().some((c) => c.args[0] === "exec"));
+  assert.ok(!existsSync(f.base.runsRoot!));
+});
+
+test("registered profile checks existing login in place and stops before either arm on expiry", (t) => {
+  const f = authFixture(t);
+  const dir = mkdtempSync(join(f.root, "previous-"));
+  const args = ["auth", "login", "--profile-path", dir, "--yes"];
+  const missing = f.invoke(...args);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /not logged in/);
+  writeFileSync(join(dir, "fake-ticket"), "secret-test-value");
+  const login = f.invoke(...args);
+  assert.equal(login.status, 0, login.stderr);
+  const execute = dedicatedPair(f, "expired");
+  rmSync(join(dir, "fake-ticket"));
+  const result = execute();
+  assert.notEqual(result.status, 0);
+  assert.match(JSON.parse(result.stdout).error.message, /skillfit auth login/);
+  assert.ok(!existsSync(f.base.runsRoot!));
+  assert.ok(
+    f.calls().every((c) => c.args.join(" ") === "login status" && c.profile === realpathSync(dir)),
+  );
+});
+
+test("dedicated profile rejects the everyday home, aliases and unrelated Skills before spending", (t) => {
+  const f = authFixture(t);
+  const daily = join(f.home, ".codex");
+  mkdirSync(daily, { mode: 0o700 });
+  const alias = join(f.root, "alias");
+  symlinkSync(daily, alias, "junction");
+  for (const dir of [daily, alias]) {
+    const unsafe = f.invoke("auth", "login", "--profile-path", dir, "--yes");
+    assert.notEqual(unsafe.status, 0);
+  }
+  assert.deepEqual(f.calls(), []);
+  const login = f.invoke("auth", "login", "--yes");
+  assert.equal(login.status, 0, login.stderr);
+  const profile = f.calls()[0].profile;
+  mkdirSync(join(profile, "skills", ".system"), { recursive: true });
+  const execute = dedicatedPair(f, "changed");
+  const before = f.calls();
+  mkdirSync(join(profile, "skills", "unexpected"));
+  const drift = execute();
+  assert.notEqual(drift.status, 0);
+  const preview = f.invoke("compare", f.skill, "--bench", f.bench, "--task", "t");
+  assert.match(preview.stdout + preview.stderr, /unexpected/);
+  assert.deepEqual(f.calls(), before);
+  assert.ok(!existsSync(f.base.runsRoot!));
+});
+
+test("dedicated login does not follow a replaced profile directory", (t) => {
+  const f = authFixture(t);
+  const login = f.invoke("auth", "login", "--yes");
+  assert.equal(login.status, 0, login.stderr);
+  const before = f.calls();
+  const profile = before[0].profile;
+  const other = mkdtempSync(join(f.root, "other-"));
+  rmSync(profile, { recursive: true });
+  symlinkSync(other, profile, "junction");
+  const check = f.invoke("auth", "status");
+  assert.notEqual(check.status, 0);
+  assert.deepEqual(f.calls(), before);
+});
+
+test("dedicated profile cannot be captured in the bench snapshot or used as a run workspace", (t) => {
+  const f = authFixture(t);
+  const dir = mkdtempSync(join(f.bench, "nested-"));
+  writeFileSync(join(dir, "fake-ticket"), "secret-test-value");
+  const login = f.invoke("auth", "login", "--profile-path", dir, "--yes");
+  assert.equal(login.status, 0, login.stderr);
+  const before = f.calls();
+  for (const [bench, runs] of [
+    [f.bench, f.base.runsRoot!],
+    ["code-review", dir],
+  ] as const) {
+    const preview = f.invoke(
+      "eval",
+      f.skill,
+      "--mode",
+      "installed",
+      "--agent",
+      "codex",
+      "--bench",
+      bench,
+      "--runs-root",
+      runs,
+      "--dry-run",
+    );
+    assert.notEqual(preview.status, 0);
+    assert.match(preview.stderr, /evaluation profile/i);
+    assert.doesNotMatch(preview.stdout + preview.stderr, /secret-test-value/);
+  }
+  assert.deepEqual(f.calls(), before);
+});
+
+test("auth login opts in once, previews offline and reuses Codex status without exposing secrets", (t) => {
+  const f = authFixture(t);
+  const preview = f.invoke("auth", "login", "--dry-run");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Codex/);
+  assert.deepEqual(f.calls(), []);
+  assert.ok(!existsSync(join(f.home, ".skillfit")));
+  for (const args of [["login", "--yes"], ["status"], ["login", "--yes"]]) {
+    const r = f.invoke("auth", ...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /logged in/i);
+    assert.doesNotMatch(
+      r.stdout + r.stderr,
+      /secret-test-value|sensitive-status-output|ambient-key/,
+    );
+  }
+  const calls = f.calls();
+  assert.equal(calls.filter((c) => c.args.join(" ") === "login").length, 1);
+  assert.equal(new Set(calls.map((c) => c.profile)).size, 1);
+  for (const c of calls) {
+    assert.notEqual(c.home, f.home);
+    assert.notEqual(c.profile, f.profile);
+    assert.equal(c.key, undefined);
+  }
 });

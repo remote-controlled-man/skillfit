@@ -226,14 +226,21 @@ function argument(value: string): string {
 
 // Keep the failed profile visible. A retry is an explicit, separate preview.
 function profileRetry(agent: string, command: string): string[] {
-  const override = getAgent(agent).skills.userHomeOverride?.env;
+  const definition = getAgent(agent);
+  const override = definition.skills.userHomeOverride?.env;
   const windows = process.platform === "win32";
   const vars = [windows ? "USERPROFILE" : "HOME", ...(override ? [override] : [])];
-  const next = `Next         Use a clean profile (${vars.join(" and ")}) for both groups. Check login there before a live run.`;
-  if (windows) return [next, `In that profile: ${command}`];
+  const reusable = definition.headless.runtime?.evaluationLogin;
+  const next = [
+    ...(reusable
+      ? [`Next         Run ${CLI_COMMAND} auth login once, then repeat this preview.`]
+      : []),
+    `${reusable ? "Alternative " : "Next        "} Use a clean profile (${vars.join(" and ")}) for both groups. Check login there before a live run.`,
+  ];
+  if (windows) return [...next, `In that profile: ${command}`];
   const prefix = vars.map((v) => `${v}="$skillfit_home"`).join(" ");
   return [
-    next,
+    ...next,
     "             To preview in a fresh temporary directory, run this in the same shell.",
     `skillfit_home=$(mktemp -d) && ${prefix} ${command}`,
     `             Prefix the next eval command with ${prefix}`,
@@ -366,8 +373,15 @@ export async function runCompare(
       ? ["This task does not support a quality comparison. Choose a different task."]
       : []),
     ...p.agentPreflight.checks
-      .filter((c) => c.status === "FAIL" || (c.status === "UNKNOWN" && c.code !== "AUTHENTICATION"))
+      .filter(
+        (c) =>
+          c.code === "EVALUATION_PROFILE" ||
+          c.status === "FAIL" ||
+          (c.status === "UNKNOWN" && c.code !== "AUTHENTICATION"),
+      )
       .flatMap((c) => {
+        if (c.code === "EVALUATION_PROFILE" && c.status === "INFO")
+          return [`Profile      ${c.paths[0]}`, `             ${c.message}`];
         if (c.code === "SKILL_ISOLATION")
           return [`Isolation    ${c.message}`, `             ${c.remediation}`];
         return c === conflict

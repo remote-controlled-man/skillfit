@@ -130,8 +130,14 @@ const yes = option("  --yes               Non-interactive mode (CI-friendly)");
 const help = option("  --help, -h          Show help");
 const versionFlag = option("  --version, -v       Show version");
 const common = [help, versionFlag].join("\n");
+const auth = `  skillfit auth login [--profile-path <dir>] [--dry-run | --yes]  Enable a dedicated Codex evaluation login
+  skillfit auth status [--profile-path <dir>]  Check local login status without calling a model`;
 const demo =
   "  skillfit demo                             Try a comparison with simulated answers (0 model calls)";
+const judgeReport =
+  "  skillfit report judge <run-dir> <rubric.json> <judge-dir> [--json]  Compare saved grades and both judge orders offline";
+const savedJudge =
+  "  skillfit judge <run-dir> <rubric.json>     Review sealed answer pairs with a separate advisory judge";
 const compare = `  skillfit compare <skill>                   Preview one task without and with a Skill (0 model calls)
   skillfit compare <old-skill> <new-skill>  Preview one task with two versions of a Skill (0 model calls)`;
 
@@ -145,6 +151,9 @@ export const USAGE = `${TITLE}
 Usage:
 ${demo}
 ${compare}
+${savedJudge}
+${judgeReport}
+${auth}
   skillfit doctor [--agent <id>] [--json] [--strict]  Inspect current agent configuration health
   skillfit report [--agent <id>] [--json]   Skill usage receipts from local session history (read-only)
   skillfit eval <target-path> [options]     A/B-test a Skill, rules, or MCP setup against a bench
@@ -164,6 +173,28 @@ Docs: https://github.com/remote-controlled-man/skillfit
 `;
 
 const COMMAND_HELP: Record<string, string> = {
+  judge: page(
+    savedJudge + "\n" + judgeReport,
+    [
+      "  --judge-agent <id>  cursor | claude-code | codex | kimi-code",
+      "  --judge-model <id>  Required for cursor only. Pick a fixed ID from cursor-agent models.",
+      runsRoot,
+      runGroup,
+      maxCalls,
+      dryRun,
+      planSha,
+      json,
+    ].join("\n"),
+    "\n\nRequires --judge-agent, --run-group and --max-calls. Preview with --dry-run before confirming --plan-sha. Each pair costs two anonymous judge calls. No primary reruns or adoption changes.",
+  ),
+  auth: page(
+    auth,
+    [
+      dryRun,
+      "  --yes               Confirm profile selection. Codex may still require browser sign-in.",
+    ].join("\n"),
+    "\n\nLogin uses a private Codex profile under ~/.skillfit/eval. Pass --profile-path to reuse an existing signed-in evaluation directory in place. No credentials are copied. Preview with --dry-run. Status never starts login.",
+  ),
   demo: page(
     demo,
     "",
@@ -177,6 +208,7 @@ const COMMAND_HELP: Record<string, string> = {
 Pass a directory containing SKILL.md. Only the second group gets the Skill.
 For two versions, use complete directories with the same SKILL.md name and different contents.
 If a global copy could affect both groups, repeat with a separate profile.
+For Codex, enable a reusable evaluation profile with skillfit auth login.
 Choose one task in a terminal or pass --task (required with --json).
 Enter a task number for auto, or type "explicit 1" or "workflow 1" in the menu.
 Auto keeps the task as written. Explicit asks both groups to use the named Skill if available.
@@ -198,6 +230,7 @@ Example: skillfit compare ./my-skill --task review-r1`,
   skillfit report eval <summary-or-run-dir>  Read paired, calibration or trigger reports (read-only)
   skillfit report eval <summary-or-run-dir> --json  Return a typed saved-evidence report for an Agent
   skillfit report eval <run-dir> --export <new-dir>  Plan a portable offline replay package
+${judgeReport}
   skillfit report ocr-workspace <run-dir>... [--json]  Inspect historical OCR workspace evidence offline`,
     [agent, json, policy, records, replay, exportDir, inputRoot].join("\n"),
   ),
@@ -335,6 +368,7 @@ export const CLI_OPTIONS = {
   suite: { type: "string", multiple: true },
   agent: { type: "string" },
   "judge-agent": { type: "string" },
+  "judge-model": { type: "string" },
   mode: { type: "string" },
   goal: { type: "string" },
   "baseline-skill": { type: "string" },

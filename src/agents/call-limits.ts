@@ -14,9 +14,10 @@ export function validateCallBudget(planned: number, ceiling?: number): number {
     );
   return max;
 }
-export function probeVersion(argv: string[]): string | null {
+export function probeVersion(argv: string[], env?: NodeJS.ProcessEnv): string | null {
   try {
     const output = execFileSync(argv[0]!, argv.slice(1), {
+      env,
       encoding: "utf8",
       timeout: 5000,
       maxBuffer: 65536,

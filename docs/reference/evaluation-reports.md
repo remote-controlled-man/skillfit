@@ -8,6 +8,105 @@ environment to invent historical usage, identity or claims. Saved format
 versions stay owned by the
 [architecture page](../maintainers/architecture.md#format-identity-and-replay-compatibility).
 
+## Independent review of saved answers
+
+The source CLI can ask a separate judge to review an existing, completed native
+paired run with a sealed bench. Preview with
+`skillfit judge <run-dir> <rubric.json> --judge-agent <id> --run-group <fresh-name> --max-calls <n> --dry-run`.
+Use `--runs-root` to choose the output parent and `--json` for the machine plan.
+The preview audits the source and checks CLI availability offline. It creates
+no output, runs no verifier and does not check login. A blocked plan cannot run.
+
+For saved answers, use `--judge-agent cursor --judge-model <id>` with an explicit
+ID from `cursor-agent models`. Check `cursor-agent status` and the account's
+[usage and billing](https://cursor.com/dashboard/billing) separately. The default
+`auto` selection is rejected. Changing the model or resolved CLI path requires
+a new preview. Cursor is only available in `skillfit judge`.
+
+The [Cursor CLI](https://cursor.com/changelog/cli-jan-16-2026) runs in Ask mode
+with a prompt on standard input. Each order trusts only its fresh judge workspace
+via `--trust` and gets a temporary `CURSOR_DATA_DIR`. The process keeps the
+normal user home for CLI sign-in and omits API key environment variables.
+Account settings and global tools may still apply. Check them before sharing
+private material. The requested model is recorded. The text response does
+not attest the serving model or token usage. The call cap cannot prevent
+overage charges if the account allows them.
+
+Supply one rubric entry for each evaluated task. Each evidence range selects
+inclusive, one-based lines from an ordinary file in that task's frozen fixture.
+For example, a one-task rubric could contain the following data.
+
+```json
+{
+  "schemaVersion": 1,
+  "tasks": [
+    {
+      "id": "example-task",
+      "criteria": "Check the reported behavior and whether it warrants blocking. Record additional findings separately.",
+      "evidence": [{ "file": "example.txt", "start": 1, "end": 1 }]
+    }
+  ]
+}
+```
+
+Inspect the original task, both final answers, the criteria and every selected
+excerpt before authorizing disclosure to the judge. The judge sees A and B in
+a fresh directory per order. The CLI omits arm labels, Skill installation
+details, saved scores, transcripts and prior reviews. Text itself can identify
+its author. A working directory does not restrict the judge's tools or global
+configuration. Use a trusted judge and check its configuration independently.
+Different agent names alone cannot establish different serving models.
+
+Only after spending approval, replace `--dry-run` with `--plan-sha <preview-sha>`.
+Each saved pair uses two judge calls in opposite orders and zero new primary calls.
+The ceiling counts invocations, not tokens or money. Failed attempts consume
+budget. Invalid responses stop the batch without retries. Keep the private
+`plan.json`, `call-N.json` receipts and `review.json` outside the source run.
+Receipts include prompt text and the local answer mapping.
+
+For JSON answers with an `evidence` array of `path`, `line` and `quote`, the
+mechanical check compares quoted text with selected lines only. A match establishes
+location. The judge separately assesses correctness, completeness, grounding,
+target coverage, decision and attributed findings. Each finding must quote
+its answer and cite supplied evidence IDs unless its support is unknown.
+The report maps both orders back to their arms. Changes in structured judgments,
+quotes or references require review. Explanations can vary and remain available
+in both orders. Missing context, disputes and mismatched citations warrant inspection.
+This advisory record has no effect on the original pass counts, statistics or
+adoption policy. Regular `report eval --replay` stays offline.
+
+### Where do the grader and judge disagree?
+
+After a completed independent review, run
+`skillfit report judge <run-dir> <rubric.json> <judge-dir> [--json]`.
+Use the same first two inputs as `skillfit judge` and its output directory.
+The command reads saved grades without executing a verifier or model. It checks
+the source and rubric hashes, rebuilds both anonymous prompts, verifies their
+order and scores, and compares both receipts with `review.json`. A missing order,
+changed source or inconsistent record stops the report. Matching local files
+establish internal consistency only.
+
+Read the saved adoption decision first. The report keeps the original policy
+and its reasons. A judge regression means the baseline met the target with a
+supported decision and the treatment fell short. Check these pairs first, even
+when both failed the grader. A disputed regression means a saved pass, score
+or named check regressed while the judge saw a tie or gain. Inspect the named
+checks and both `call-N.json` files before relying on either interpretation.
+If both answers change from fail to pass, the pair remains tied.
+
+The JSON report (`skillfit.judge-disagreements`, schema 1) separates three questions.
+
+| Question | Interpretation |
+| --- | --- |
+| Did the grader and judge disagree on one answer? | Compare the saved pass bit with `target=met` **and** `decision=supported` in both orders. A justified block can still miss the target. A changed target or decision, an unknown target, or a disputed or unknown decision gives `judge: null`. Unresolved answers are counted separately and excluded from judge pass denominators. |
+| Would the pair point in a different direction? | Compare `graderChange` and `judgeChange` (improved, regressed or tied). An unresolved arm leaves the pair unresolved. Check `regressedChecks` and `scoreDelta` separately. The diagnostic never recalculates adoption from judge scores. |
+| What changed after swapping the answers? | `conclusion` takes precedence over `assessment` (checklist, finding count, roles, support, origin or blocking). `evidence-only` covers changes confined to quotes, references or explanations. Findings have no stable IDs, so this structural comparison cannot prove identical meaning. |
+
+The original `reviewRequired` flag can also reflect uncertain findings or
+unverifiable citations. Wording changes alone can leave it false. The JSON
+includes both targets and decisions in receipt order, failed check names and
+relative receipt paths. Keep the original receipts private.
+
 ## Historical OCR workspace report
 
 ```bash

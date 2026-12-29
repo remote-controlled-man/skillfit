@@ -19,6 +19,13 @@ import {
   type ModelIdentity,
 } from "../../agents/observation/model-identity.js";
 import { createHash, randomBytes } from "node:crypto";
+import {
+  semanticPrompt,
+  semanticOrder,
+  semanticScore,
+  type Excerpt,
+  type SemanticOrder,
+} from "../measurement/semantic-judge.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,6 +64,7 @@ export async function judgePair(
     clock?: ExecutionClock;
     beforeCall?: (callIndex: 1 | 2) => ExecutorRunOptions | void;
     onCall?: (receipt: JudgeCallReceipt) => void;
+    semantic?: { evidence: Excerpt[]; onOrder: (order: SemanticOrder) => void };
   },
 ): Promise<JudgeResult> {
   const [first, second] = judgeOrder(args.seed);
@@ -76,12 +84,16 @@ export async function judgePair(
         const answerB = firstCondition === "baseline" ? args.treatmentOutput : args.baselineOutput;
         writeFileSync(join(judgeDir, "answerA.md"), answerA, "utf8");
         writeFileSync(join(judgeDir, "answerB.md"), answerB, "utf8");
-        const prompt = buildJudgePrompt(
-          args.taskPromptText,
-          args.rubricText ?? null,
-          answerA,
-          answerB,
-        );
+        const prompt = args.semantic
+          ? semanticPrompt(
+              args.taskPromptText,
+              args.rubricText ?? "",
+              args.semantic.evidence,
+              answerA,
+              answerB,
+              randomBytes(8).toString("hex"),
+            )
+          : buildJudgePrompt(args.taskPromptText, args.rubricText ?? null, answerA, answerB);
         const startedWall = clock.wallNow(),
           startedMono = clock.monotonicNow();
         let output = "",
@@ -123,11 +135,26 @@ export async function judgePair(
           durationSeconds = Math.round(clock.monotonicNow() - startedMono) / 1000;
         if (!error) {
           try {
-            const parsed = parseJudgeScores(output);
-            scores = {
-              baseline: firstCondition === "baseline" ? parsed.a : parsed.b,
-              treatment: firstCondition === "baseline" ? parsed.b : parsed.a,
-            };
+            if (args.semantic) {
+              const order = semanticOrder(
+                output,
+                answerA,
+                answerB,
+                args.semantic.evidence.map((e) => e.id),
+                firstCondition,
+              );
+              args.semantic.onOrder(order);
+              scores = {
+                baseline: semanticScore(order.baseline),
+                treatment: semanticScore(order.treatment),
+              };
+            } else {
+              const parsed = parseJudgeScores(output);
+              scores = {
+                baseline: firstCondition === "baseline" ? parsed.a : parsed.b,
+                treatment: firstCondition === "baseline" ? parsed.b : parsed.a,
+              };
+            }
           } catch (failure) {
             error = (failure as Error).message;
           }
