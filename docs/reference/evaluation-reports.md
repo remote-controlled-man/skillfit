@@ -10,7 +10,7 @@ versions stay owned by the
 
 ## Independent review of saved answers
 
-The source CLI can ask a separate judge to review an existing, completed native
+Starting in 0.22.0, a separate judge can review an existing, completed native
 paired run with a sealed bench. Preview with
 `skillfit judge <run-dir> <rubric.json> --judge-agent <id> --run-group <fresh-name> --max-calls <n> --dry-run`.
 Use `--runs-root` to choose the output parent and `--json` for the machine plan.

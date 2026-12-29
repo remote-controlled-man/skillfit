@@ -9,6 +9,7 @@
 | Two versions of the same `SKILL.md` | [Preview one task](../README.md#preview-one-task-with-your-skill) with `compare` | None |
 | A bug fix with a regression test | [Create a reusable comparison](reference/eval-component.md#prepare-a-first-revision-comparison) with `eval --prepare` | None during preparation |
 | A task and a budget | [Review the plan](guides/experiment-workflow.md#plan-before-spending) and decide whether to run it | Only when you execute the evaluation |
+| Completed answers and a rubric | [Preview an independent review](reference/evaluation-reports.md#independent-review-of-saved-answers) or [inspect disagreements](reference/evaluation-reports.md#where-do-the-grader-and-judge-disagree) | Only when you execute the judge |
 | A saved report | [Find regressions and costs](reference/evaluation-reports.md#human-comparison-summary) and [check the adoption criteria](reference/eval-component.md#adoption-policy) | None |
 
 ## Guides and reference
@@ -31,12 +32,12 @@
 
 ## Choose your build
 
-Use Node.js 22 or later. The examples here target [skillfit 0.21.2 on npm](https://www.npmjs.com/package/skillfit).
-Run `npx skillfit@0.21.2 --help` to see the commands available in that package.
+Use Node.js 22 or later. The examples here target [skillfit 0.22.0 on npm](https://www.npmjs.com/package/skillfit).
+Run `npx skillfit@0.22.0 --help` to see the commands available in that package.
 
 Source guides use `npm run build` and `node dist/cli.js`. The standalone driver and
-the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/b4830a765cf237f1d27172572b7ccd9b85c074e8).
-The snapshot contains the Codex read detection fix and reports 0.21.1 because it predates the version bump.
+the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/62f505ce9282b377efc02e93321f0293cf489fb7).
+The snapshot reports 0.21.2 and includes the new login and judge commands added before the 0.22.0 release.
 
 For an older release, use its matching documentation, such as the
 [0.13.1 guide](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
