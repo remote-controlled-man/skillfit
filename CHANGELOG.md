@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.23.0 — Explain score gains and prioritize manual review
+
+- Check citations in answer summaries and individual findings against the
+  selected excerpts. A match confirms the quoted text and its location.
+- Use a version 2 rubric with `skillfit judge` to compare structured judgments
+  in both anonymous orders. Version 1 rubrics keep their original format.
+- Use `skillfit report judge --rounds ./rounds.json` to see whether higher
+  scores changed defect detection or review decisions. The report points to
+  the evidence behind each item that needs a second look.
+- Compare existing blind notes with `skillfit report review`. Both reports
+  run offline and preserve the saved grades and adoption decision.
+
 ## 0.22.0 — Reuse a Codex login and review saved answers
 
 - Opt into a dedicated Codex profile with `skillfit auth login`. Each
