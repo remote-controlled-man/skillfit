@@ -36,9 +36,9 @@
   "bugs": "https://github.com/remote-controlled-man/skillfit/issues",
   "scripts": {
     "build": "node tools/verify/build.mjs",
-    "test": "npm run build && node --test \"dist/**/*.test.js\" \"tools/**/*.test.mjs\"",
+    "test": "npm run build && node tools/verify/offline-tests.mjs",
     "doctor": "npm run build && node dist/cli.js doctor",
-    "check": "npm run build && node --test \"dist/**/*.test.js\" \"tools/**/*.test.mjs\"",
+    "check": "npm test",
     "format:check": "biome ci --formatter-enabled=true --linter-enabled=false --assist-enabled=false",
     "prepublishOnly": "npm test"
   },
