@@ -64,7 +64,9 @@ budget. Invalid responses stop the batch without retries. Keep the private
 `plan.json`, `call-N.json` receipts and `review.json` outside the source run.
 Receipts include prompt text and the local answer mapping.
 
-For JSON answers, each occurrence in `evidence[]` and `findings[].evidence[]`
+Version 0.23.0 adds finding-level citation checks, structured judgments,
+blind review reports and comparisons across rounds. For JSON answers,
+each occurrence in `evidence[]` and `findings[].evidence[]`
 counts separately. The check looks for the trimmed `quote` on the one-based
 `line` of the selected `path` or its `snapshot/<path>.txt` copy. It never opens
 a path from an answer. A match establishes location. The judge separately
