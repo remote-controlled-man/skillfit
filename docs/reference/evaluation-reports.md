@@ -64,9 +64,11 @@ budget. Invalid responses stop the batch without retries. Keep the private
 `plan.json`, `call-N.json` receipts and `review.json` outside the source run.
 Receipts include prompt text and the local answer mapping.
 
-For JSON answers with an `evidence` array of `path`, `line` and `quote`, the
-mechanical check compares quoted text with selected lines only. A match establishes
-location. The judge separately assesses correctness, completeness, grounding,
+For JSON answers, each occurrence in `evidence[]` and `findings[].evidence[]`
+counts separately. The check looks for the trimmed `quote` on the one-based
+`line` of the selected `path` or its `snapshot/<path>.txt` copy. It never opens
+a path from an answer. A match establishes location. The judge separately
+assesses correctness, completeness, grounding,
 target coverage, decision and attributed findings. Each finding must quote
 its answer and cite supplied evidence IDs unless its support is unknown.
 The report maps both orders back to their arms. Changes in structured judgments,
@@ -106,6 +108,178 @@ The original `reviewRequired` flag can also reflect uncertain findings or
 unverifiable citations. Wording changes alone can leave it false. The JSON
 includes both targets and decisions in receipt order, failed check names and
 relative receipt paths. Keep the original receipts private.
+
+Both offline reports include `citationSummary` and a per-arm `citationAudit`.
+Finding and reference numbers start at 1. A null finding denotes a summary
+reference. A short match has fewer than eight Unicode code points after trimming.
+This is a diagnostic flag only. A mismatch means the selected line does not
+contain the quote. The report lists up to three other matches in selected lines
+of the same file. Malformed references and unselected locations stay unknown.
+An answer without recognizable reference arrays contributes zero references.
+An arm with no references or an unknown reference leaves `citationChange`
+unresolved. Otherwise this field compares whether each arm has only matches
+of at least eight characters. It cannot establish an improvement in reasoning.
+Old judge plans replay with their original summary-only scope and saved flags.
+The fresh offline audit also checks findings for those plans.
+
+### Get structured judgments directly from both orders
+
+For a new saved-answer review, set the rubric's `schemaVersion` to `2`.
+Keep the same tasks, criteria and evidence ranges. Preview with `skillfit judge`
+as above. Look for `Structured v2` or `plan.pairs[].assessment` equal to
+`structured-v2`. Each pair still costs two judge invocations. Neither the
+grader results nor any blind notes enter the prompt. Include stable short IDs
+for known additional issues in the criteria when possible.
+
+After a completed review, use the same `skillfit report judge` command.
+It verifies both receipts and compares the judgments directly, without an
+index or transcribed notes. Version 1 rubrics retain their original response
+format. Historical receipts do not acquire inferred labels.
+
+| Judge output | How to interpret it |
+| --- | --- |
+| `target`, `decision` | A specific defect can be identified with incomplete reasoning. A supported block can still miss the requested defect. |
+| `evidenceQuality` | `complete`, `partial` or `unknown` describes the causal explanation. A quote match alone does not establish the causal chain. |
+| `limitation` | `none`, `local` or `task` distinguishes a narrow caveat from insufficient evidence for the whole task. |
+| Extra finding `id`, `kind` | Assign one ID per cause in each answer, using the same ID across answers. Only supported `defect` and `risk` findings enter the respective lists. Use `other` for suggestions or test gaps. Attribution and blocking remain separate. |
+
+Each extra ID follows the format below. Repeated IDs, missing fields or
+invalid evidence references stop the batch without retry. The JSON report
+retains both observations per arm in `pairs[].structured`. Inspect
+`structured.impact` and `structured.comparison` alongside the original
+target-and-decision diagnostic. Changes in judgment after swapping order,
+unstable IDs, uncertain findings, an unclear target clue or unknown reasoning
+withhold the comparison. Changes confined to quotes and explanations remain
+visible separately. A stable ID helps align findings but cannot prove that
+two descriptions refer to the same underlying issue.
+
+The report compares against the grades saved with that run. An offline
+regrade from a different bench stays separate. No judge label replaces the
+saved grader, policy or adoption result.
+
+### Compare existing blind review notes offline
+
+Run `skillfit report review <run-dir> <rubric.json> <index.json> <notes.md> [--json]`.
+Use the same sealed run and excerpt selection as above. Supply the original
+UTF-8 notes and a local transcription after revealing the anonymous arm mapping.
+This read-only report runs neither a verifier nor a model. It uses no judge votes.
+The index has this shape, with SHA-256 placeholders for the exact file bytes.
+
+```json
+{
+  "kind": "skillfit.blind-review",
+  "schemaVersion": 1,
+  "manifestSha256": "<manifest.json digest>",
+  "rubricSha256": "<rubric.json digest>",
+  "notesSha256": "<notes.md digest>",
+  "pairs": [{
+    "taskId": "example-task", "trial": 1, "noteLine": 7,
+    "baseline": {
+      "answerSha256": "<baseline _output.md digest>", "target": "met",
+      "decision": "supported", "evidence": "partial", "extras": [], "risks": []
+    },
+    "treatment": {
+      "answerSha256": "<treatment _output.md digest>", "target": "met",
+      "decision": "supported", "evidence": "complete", "extras": [], "risks": []
+    }
+  }]
+}
+```
+
+Include each task and trial once. Point `noteLine` to a nonempty one-based line.
+The command checks the hashes, mapping to sealed outputs and line existence.
+The reviewer remains responsible for the transcription and the original blinding.
+
+- Record detection as `target` (`met`, `missed`, `unknown`) and the justification
+  as `decision` (`supported`, `overblock`, `underblock`, `disputed`, `unknown`).
+  A block for a valid extra issue can coexist with a missed target.
+- Record reasoning as `evidence` (`complete`, `partial`, `unknown`). Optionally
+  mark a `limitation` as `local` or `task`. Local uncertainty can leave the core
+  judgment intact. Use unknown labels when the core judgment lacks support.
+- Give confirmed additional defects in `extras` and conditional concerns in
+  `risks` stable IDs per cause across arms. Use up to 64 lowercase letters,
+  digits, hyphens or underscores, starting with a letter or digit.
+- To compare an existing offline regrade, add the top-level
+  `comparisonBenchSha256` and a boolean `comparisonPass` on every arm.
+  These grades are supplied by the caller. The report retains saved grades
+  and failed checks separately and never recalculates adoption.
+
+Check regressions and mixed results first. Material gains require improved
+target detection, a better justified decision or a new confirmed defect.
+Changes in reasoning alone are `evidence-only`. A grader gain with the same
+review outcome remains disputed. Inspect changed citation flags, shared misses
+and missing conditional risks separately, including on tied pairs.
+
+### Why did more answers pass?
+
+Both offline reports start with the saved adoption result and an advisory
+explanation. Read the original policy checks before considering an upgrade.
+For each grader gain, compare target detection, support for the decision,
+reasoning, citations and extra findings. A more complete explanation can earn
+a pass even when both answers found the same defect. The report describes
+observed differences. It cannot infer why an arbitrary verifier failed.
+
+The manual review list puts potential regressions, changed actions and
+unsettled outcomes first. Check conditional risks next, then differences
+between supplied notes and the independent judge. Each entry points to a
+task and trial, receipt names or a line in the supplied notes. Inspect the two
+`<task>/<baseline|treatment>/trial-<n>/_output.md` files under the run. Only
+explicit JSON decisions of `approve`, `comment` or `request_changes` count as
+known actions. A comment stays distinct from approval. Common misses appear
+separately, even when both blocks were justified by other defects.
+
+JSON adds `explanation` with per-pair observations, grader gains and ordered
+review items. A stable observation can survive a split on another field.
+Partial target identification stays unresolved in the explanation. Check the
+original `structured.impact` and both orders for unresolved details. The
+priority list never replaces saved review flags or policy checks.
+
+### Compare repeated rounds offline
+
+Use `skillfit report judge --rounds ./rounds.json` with a trusted local list
+of inputs. Add `--json` for per-round provenance and per-pair diagnostics.
+Paths resolve from the list file. For example, a study with a repeated task
+and a blind review for the first run can use this shape.
+
+```json
+{
+  "schemaVersion": 1,
+  "rounds": [
+    {
+      "run": "first/run",
+      "rubric": "judge-rubric.json",
+      "judge": "first/judge",
+      "review": {
+        "rubric": "first/blind-rubric.json",
+        "index": "first/index.json",
+        "notes": "first/notes.md"
+      }
+    },
+    { "run": "second/run", "rubric": "judge-rubric.json", "judge": "second/judge" }
+  ],
+  "checks": {
+    "nonBlocking": ["clean-change"],
+    "defects": ["known-regression"],
+    "extras": { "batch-write": ["key-overwrite"] }
+  }
+}
+```
+
+Each source run requires its own verified judge receipts. An optional
+`review` uses the same run and binds each blind label to the saved answer.
+The comparison checks versions, task inputs, judge rubric, executor settings
+and grading bench digests. Different original benches need a matching
+comparison digest and supplied grades in the affected review index. These
+pass bits remain unverified. The report keeps each original grade and
+decision, rejects duplicate runs, and never computes a pooled adoption test.
+Matching settings cannot establish which model a provider actually served.
+
+The optional `checks` lists select denominators from the task design.
+`nonBlocking` counts judge-confirmed false blocks, `defects` counts missed
+targets and `extras` counts supported defect IDs in the specified tasks.
+Unknown observations are reported separately. Select stable IDs beforehand.
+An ID match alone cannot prove semantic identity. Keep private answers,
+review notes, the list and reports in the study workspace.
 
 ## Historical OCR workspace report
 

@@ -99,6 +99,7 @@ export function savedJudgeOrder(
   planSha: string,
   index: number,
   executor: unknown,
+  legacy: boolean,
 ) {
   const call = readCall(value);
   const seed = planSha + ":" + pair.taskId + ":" + pair.trial;
@@ -116,13 +117,20 @@ export function savedJudgeOrder(
   // The final closing fence follows all untrusted task, evidence and answer text.
   const nonce = [...call.prompt.matchAll(/<<<END ANSWER B ([0-9a-f]{16})>>>/g)].at(-1)?.[1];
   assert.ok(nonce);
-  assert.equal(call.prompt, semanticPrompt(pair.prompt, pair.criteria, pair.evidence, a, b, nonce));
+  assert.equal(
+    call.prompt,
+    semanticPrompt(pair.prompt, pair.criteria, pair.evidence, a, b, nonce, {
+      legacy,
+      structured: pair.structured,
+    }),
+  );
   const order = semanticOrder(
     call.output,
     a,
     b,
     pair.evidence.map((e) => e.id),
     first,
+    pair.structured,
   );
   assert.deepEqual(call.scores, {
     baseline: semanticScore(order.baseline),

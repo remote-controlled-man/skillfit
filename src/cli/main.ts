@@ -86,6 +86,8 @@ async function main(): Promise<void> {
   }
 
   const command = positionals[0];
+  if (values.rounds !== undefined && !(command === "report" && positionals[1] === "judge"))
+    throw new Error("--rounds applies only to report judge.");
   const commandHelp = command === undefined ? undefined : helpFor(command);
   if (values.help && commandHelp !== undefined) {
     console.log(commandHelp);
@@ -95,7 +97,7 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
-  if (command === "report" && positionals[1] === "judge")
+  if (command === "report" && (positionals[1] === "judge" || positionals[1] === "review"))
     return runJudgeReport(positionals, values);
   if (command === "judge") return runSavedJudge(positionals, values);
   if (values["judge-model"] !== undefined)
