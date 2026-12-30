@@ -135,7 +135,9 @@ const auth = `  skillfit auth login [--profile-path <dir>] [--dry-run | --yes]  
 const demo =
   "  skillfit demo                             Try a comparison with simulated answers (0 model calls)";
 const judgeReport =
-  "  skillfit report judge <run-dir> <rubric.json> <judge-dir> [--json]  Compare saved grades and both judge orders offline";
+  "  skillfit report judge --rounds <rounds.json> [--json]  Explain repeated comparisons and prioritize review offline\n" +
+  "  skillfit report judge <run-dir> <rubric.json> <judge-dir> [--json]  Compare saved grades and both judge orders offline\n" +
+  "  skillfit report review <run-dir> <rubric.json> <index.json> <notes.md> [--json]  Audit transcribed blind reviews offline";
 const savedJudge =
   "  skillfit judge <run-dir> <rubric.json>     Review sealed answer pairs with a separate advisory judge";
 const compare = `  skillfit compare <skill>                   Preview one task without and with a Skill (0 model calls)
@@ -369,6 +371,7 @@ export const CLI_OPTIONS = {
   agent: { type: "string" },
   "judge-agent": { type: "string" },
   "judge-model": { type: "string" },
+  rounds: { type: "string" },
   mode: { type: "string" },
   goal: { type: "string" },
   "baseline-skill": { type: "string" },

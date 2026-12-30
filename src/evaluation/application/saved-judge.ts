@@ -65,7 +65,7 @@ export async function judgeSaved(options: Options) {
     orders: ["AB", "BA"],
     plannedCalls,
     maxCalls,
-    pairs: pairs.map(planPair),
+    pairs: pairs.map((p) => planPair(p)),
   };
   const plan = { ...data, sha256: sha256Text(JSON.stringify(data)) };
   if (dryRun) return { plan, status: executable ? "planned" : "blocked", calls: 0, pairs: [] };
@@ -105,6 +105,7 @@ export async function judgeSaved(options: Options) {
         baselineOutput: p.baselineOutput,
         treatmentOutput: p.treatmentOutput,
         semantic: {
+          structured: p.structured,
           evidence: p.evidence,
           onOrder: (order) => orders.push(order),
         },
@@ -128,3 +129,5 @@ export async function judgeSaved(options: Options) {
 }
 
 export { readJudgeReport } from "../records/saved-judge-report.js";
+export { readBlindReview } from "../records/blind-review.js";
+export { readReviewRounds } from "../records/review-rounds.js";

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { judgeSaved } from "../evaluation/application/saved-judge.js";
 import type { Executor } from "../agents/contracts.js";
 
@@ -188,7 +189,10 @@ function fakeCursor(root: string) {
       credentials,cwd:process.cwd(),files:fs.readdirSync(".").sort()})+"\\n");
     if (args.at(-1)==="broken") process.exit(9);
     const answer = ${answer.toString()};
-    console.log(JSON.stringify({ A:answer(pair[0]), B:answer(pair[1]) }));
+    const judge = quote => args.at(-1) === "structured-test"
+      ? {...answer(quote),evidenceQuality:quote==="skillfit-ok"?"complete":"partial",limitation:"none"}
+      : answer(quote);
+    console.log(JSON.stringify({ A:judge(pair[0]), B:judge(pair[1]) }));
   `,
   );
   const windows = process.platform === "win32";
@@ -444,6 +448,53 @@ test("citation checks use only selected lines and distinguish a wrong quote from
   });
 });
 
+test("citation audit counts each finding reference, locates wrong lines and keeps short matches distinct", async (t) => {
+  const fact = { path: "case.txt", line: 2, quote: "independent fact" };
+  const f = await fixture(t, [
+    JSON.stringify({
+      evidence: [fact],
+      findings: [{ evidence: [fact, { ...fact, quote: "fact" }] }],
+    }),
+    JSON.stringify({
+      findings: [
+        {
+          evidence: [
+            { ...fact, line: 1 },
+            { ...fact, quote: "missing claim" },
+            { ...fact, path: "../private tail" },
+            null,
+          ],
+        },
+      ],
+    }),
+  ]);
+  f.spec.tasks[0]!.evidence[0]!.start = 1;
+  writeFileSync(f.rubric, JSON.stringify(f.spec));
+  const result = f.cli(["--dry-run", "--json"]);
+  assert.equal(result.status, 0, result.stderr);
+  const pair = JSON.parse(result.stdout).plan.pairs[0];
+  assert.deepEqual(pair.citations, { matched: 3, mismatch: 2, unknown: 2 });
+  const { baseline, treatment } = pair.citationAudit;
+  assert.deepEqual(
+    baseline.map((c: { finding: number | null; reference: number; short: boolean }) => [
+      c.finding,
+      c.reference,
+      c.short,
+    ]),
+    [
+      [null, 1, false],
+      [1, 1, false],
+      [1, 2, true],
+    ],
+  );
+  assert.deepEqual(
+    treatment.map((c: { reason?: string }) => c.reason),
+    ["wrong-line", "quote-not-found", "not-selected", "invalid"],
+  );
+  assert.deepEqual(treatment[0].alternateLines, [2]);
+  assert.doesNotMatch(result.stdout, /private tail|independent fact|missing claim/);
+});
+
 test("decoded JSON quotes remain verifiable, and unknown attribution still needs review even when orders agree", async (t) => {
   const quote = 'input "x"\nthen "y"';
   const f = await fixture(
@@ -467,8 +518,10 @@ async function reviewed(
   t: TestContext,
   outputs: string[],
   assess: (output: string, order: number) => ReturnType<typeof answer>,
+  version = 1,
 ) {
   const f = await fixture(t, outputs);
+  if (version !== 1) writeFileSync(f.rubric, JSON.stringify({ ...f.spec, schemaVersion: version }));
   let count = 0;
   const opts = f.options({
     describe: () => ({ kind: "mock", model: "offline" }),
@@ -543,6 +596,9 @@ test("report judge separates changed evidence from a changed decision and withho
   assert.equal(result.summary.disagreements, 1);
   assert.equal(result.summary.unresolved, 1);
   assert.equal(result.summary.orderChanges.conclusion, 1);
+  assert.equal(result.explanation.review[0].priority, "decision");
+  assert.equal(result.explanation.review[0].treatment.target, "met");
+  assert.equal(result.explanation.review[0].treatment.decision, "split");
   assert.equal(result.summary.orderChanges.evidenceOnly, 1);
   assert.equal(p.reviewRequired, true);
   assert.match(f.inspect().stdout, /supported.*overblock/);
@@ -663,4 +719,549 @@ test("report judge rejects partial, mismatched or edited inputs and never prints
   writeFileSync(f.rubric, JSON.stringify(f.spec));
   writeFileSync(join(f.run, f.task.id, "treatment/trial-1/_output.md"), "edited");
   fail(/Unverified source/);
+});
+
+test("report judge locates nested mismatches and distinguishes a shared miss from justified blocking", async (t) => {
+  const out = JSON.stringify({
+    findings: [{ evidence: [{ path: "case.txt", line: 2, quote: "wrong quote" }] }],
+  });
+  const f = await reviewed(t, [out, out], () => ({ ...answer("wrong quote"), target: "missed" }));
+  const result = f.report();
+  assert.equal(result.citationSummary.findings, 2);
+  assert.equal(result.citationSummary.mismatch, 2);
+  assert.equal(result.citationSummary.matchedAtLeastEight, 0);
+  assert.equal(result.pairs[0].reviewRequired, true);
+  assert.equal(result.pairs[0].sharedMiss, true);
+  const report = f.inspect().stdout;
+  assert.match(report, /Shared target misses: example-task/);
+  assert.match(report, /baseline.*finding 1.*ref 1.*case.txt:2.*quote-not-found/);
+  assert.doesNotMatch(report, /wrong quote/);
+});
+
+async function blind(t: TestContext, outputs = ["private answer", "skillfit-ok"]) {
+  const f = await fixture(t, outputs);
+  return transcription(f);
+}
+
+function transcription(f: Awaited<ReturnType<typeof fixture>>) {
+  const notes = join(f.root, "notes.md"),
+    index = join(f.root, "index.json");
+  writeFileSync(notes, "private note\n");
+  const hash = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  const side = (arm: string) => ({
+    answerSha256: hash(join(f.run, f.task.id, arm, "trial-1", "_output.md")),
+    target: "met",
+    decision: "supported",
+    evidence: "complete",
+    extras: ["other-defect"],
+    risks: [] as string[],
+  });
+  const row = {
+    taskId: f.task.id,
+    trial: 1,
+    noteLine: 1,
+    baseline: side("baseline"),
+    treatment: side("treatment"),
+  };
+  const data = {
+    schemaVersion: 1,
+    kind: "skillfit.blind-review",
+    manifestSha256: hash(join(f.run, "manifest.json")),
+    rubricSha256: hash(f.rubric),
+    notesSha256: hash(notes),
+    pairs: [row],
+  };
+  const inspect = (extra = ["--json"], input: unknown = data) => {
+    writeFileSync(index, JSON.stringify(input));
+    return spawnSync(
+      process.execPath,
+      [resolve("dist/cli.js"), "report", "review", f.run, f.rubric, index, notes, ...extra],
+      {
+        cwd: f.root,
+        encoding: "utf8",
+        env: { ...process.env, HOME: f.root, USERPROFILE: f.root, PATH: f.root },
+      },
+    );
+  };
+  const report = (input: unknown = data) => {
+    const result = inspect(["--json"], input);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.doesNotMatch(result.stdout, /private note|private answer|PRIVATE_SKILL/);
+    return JSON.parse(result.stdout);
+  };
+  return { ...f, notes, row, data, inspect, report };
+}
+
+test("blind review separates evidence gains, missing risks, lost defects and unresolved judgments", async (t) => {
+  const f = await blind(t);
+  const before = await readEvaluationReport(f.run);
+  f.row.baseline.evidence = "partial";
+  f.row.baseline.risks = ["conditional"];
+  const result = f.report();
+  assert.equal(result.advisoryOnly, true);
+  assert.equal(result.kind, "skillfit.review-disagreements");
+  assert.equal(result.explanation.review[0].priority, "risk");
+  assert.equal(result.pairs[0].graderChange, "improved");
+  assert.equal(result.pairs[0].impact, "evidence-only");
+  assert.match(f.inspect([]).stdout, /Material gains: none/);
+  assert.deepEqual(result.pairs[0].lostRisks, ["conditional"]);
+  assert.match(f.inspect([]).stdout, /conditional.*notes line 1/);
+  f.row.baseline.evidence = "complete";
+  assert.equal(f.report().pairs[0].impact, "gain-disputed");
+  f.row.treatment.extras = [];
+  assert.equal(f.report().pairs[0].impact, "regression");
+  assert.equal(f.report().explanation.review[0].priority, "decision");
+  f.row.treatment.extras = ["other-defect"];
+  f.row.treatment.decision = "unknown";
+  assert.equal(f.report().pairs[0].impact, "unresolved");
+  f.row.treatment.decision = "supported";
+  f.row.baseline.decision = "overblock";
+  assert.equal(f.report().pairs[0].impact, "material-gain");
+  f.row.baseline.decision = "supported";
+  f.row.baseline.target = f.row.treatment.target = "missed";
+  assert.equal(f.report().pairs[0].sharedMiss, true);
+  assert.deepEqual(await readEvaluationReport(f.run), before);
+});
+
+test("blind review binds all answers and notes and separates optional offline grades from saved ones", async (t) => {
+  const f = await blind(t);
+  const revised = {
+    ...f.data,
+    comparisonBenchSha256: "a".repeat(64),
+    pairs: [
+      {
+        ...f.row,
+        baseline: { ...f.row.baseline, comparisonPass: true },
+        treatment: { ...f.row.treatment, comparisonPass: true },
+      },
+    ],
+  };
+  const pair = f.report(revised).pairs[0];
+  assert.equal(pair.graderChange, "tied");
+  assert.equal(pair.savedChange, "improved");
+  assert.equal(pair.baseline.savedPass, false);
+  assert.equal(pair.baseline.grader, true);
+  for (const input of [
+    { ...f.data, pairs: [] },
+    { ...f.data, comparisonBenchSha256: "a".repeat(64) },
+    { ...f.data, pairs: [{ ...f.row, noteLine: 2 }] },
+    { ...f.data, pairs: [{ ...f.row, treatment: f.row.baseline }] },
+  ]) {
+    assert.notEqual(f.inspect(["--json"], input).status, 0);
+  }
+  writeFileSync(f.notes, "other private note");
+  const bad = f.inspect();
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stdout, /notes/i);
+  assert.doesNotMatch(bad.stdout, /private note/);
+});
+
+test("blind review shows citation changes and local uncertainty separately from target hits", async (t) => {
+  const f = await blind(
+    t,
+    ["wrong quote", "independent fact"].map((quote) =>
+      JSON.stringify({ evidence: [{ path: "case.txt", line: 2, quote }] }),
+    ),
+  );
+  const input = {
+    ...f.data,
+    pairs: [{ ...f.row, baseline: { ...f.row.baseline, limitation: "local" } }],
+  };
+  const p = f.report(input).pairs[0];
+  assert.equal(p.citationChange, "improved");
+  assert.equal(p.targetChange, "tied");
+  assert.equal(p.decisionChange, "tied");
+  assert.match(f.inspect([], input).stdout, /citations improved/);
+  assert.match(f.inspect([], input).stdout, /saved checks failed: exact-answer/);
+  assert.match(f.inspect([], input).stdout, /baseline.*local limitation/);
+  f.row.treatment.decision = "overblock";
+  assert.equal(f.report().pairs[0].impact, "regression");
+});
+
+test("report judge rechecks finding quotes in summary-only legacy records without rewriting review flags", async (t) => {
+  const out = JSON.stringify({
+    findings: [{ evidence: [{ path: "case.txt", line: 2, quote: "wrong quote" }] }],
+  });
+  const f = await reviewed(t, [out, out], () => answer("wrong quote"));
+  // Both arms are identical. Restore the old prompt, plan digest and corresponding order.
+  const load = (name: string) => JSON.parse(readFileSync(join(f.output, name), "utf8"));
+  const save = (name: string, obj: unknown) =>
+    writeFileSync(join(f.output, name), JSON.stringify(obj));
+  const plan = load("plan.json"),
+    review = load("review.json");
+  delete plan.sha256;
+  delete plan.pairs[0].citationAudit;
+  plan.pairs[0].citations.mismatch = 0;
+  const calls = [load("call-1.json"), load("call-2.json")];
+  for (const c of calls) c.prompt = c.prompt.replace(/^([AB]): \{.*$/gm, "$1: []");
+  const nonce = calls[0].prompt.match(/<<<END ANSWER B ([0-9a-f]{16})>>>/)[1];
+  const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+  plan.pairs[0].inputSha256 = sha(calls[0].prompt.replaceAll(nonce, "preview"));
+  plan.sha256 = sha(JSON.stringify(plan));
+  const seed = plan.sha256 + ":" + f.task.id + ":1";
+  const first = parseInt(sha(seed).slice(0, 2), 16) % 2 === 0 ? "baseline" : "treatment";
+  const second = first === "baseline" ? "treatment" : "baseline";
+  calls.forEach((c, i) =>
+    save("call-" + (i + 1) + ".json", {
+      ...c,
+      seed,
+      promptSha256: sha(c.prompt),
+      firstCondition: i === 0 ? first : second,
+    }),
+  );
+  save("plan.json", plan);
+  review.plan = plan;
+  review.pairs[0].reviewRequired = false;
+  save("review.json", review);
+  const result = f.report();
+  assert.equal(result.pairs[0].savedCitationScope, "summary");
+  assert.equal(result.pairs[0].reviewRequired, false);
+  assert.equal(result.citationSummary.mismatch, 2);
+  assert.match(f.inspect().stdout, /summary-only/i);
+});
+
+function structuredAnswer(quote: string) {
+  const base = answer(quote);
+  const extra = (id: string, kind: string) => ({
+    ...base.findings[0]!,
+    role: "extra",
+    id,
+    kind,
+    origin: "introduced",
+  });
+  return {
+    ...base,
+    evidenceQuality: "complete",
+    limitation: "none",
+    findings: [...base.findings, extra("key-overwrite", "defect")],
+    extra,
+  };
+}
+
+test("report judge aligns repeated rounds with verified answers and separate supplied grades", async (t) => {
+  async function round(i: number) {
+    const f = await reviewed(
+      t,
+      ["private answer " + i, "skillfit-ok"],
+      (output, order) => {
+        const { extra, ...a } = structuredAnswer(output);
+        if (output !== "skillfit-ok") {
+          a.limitation = order === 1 ? "local" : "none";
+          a.findings.push(extra("compression", "risk"));
+        }
+        return a;
+      },
+      2,
+    );
+    const note = transcription(f);
+    note.row.baseline.risks = ["compression"];
+    note.row.baseline.extras = note.row.treatment.extras = ["key-overwrite"];
+    const report = note.report();
+    const supplied = {
+      ...note.data,
+      comparisonBenchSha256: report.savedBenchSha256,
+      pairs: [
+        {
+          ...note.row,
+          baseline: { ...note.row.baseline, comparisonPass: true },
+          treatment: { ...note.row.treatment, comparisonPass: true },
+        },
+      ],
+    };
+    const entry = {
+      run: f.run,
+      rubric: f.rubric,
+      judge: f.output,
+      review: { rubric: f.rubric, index: join(f.root, "index.json"), notes: note.notes },
+    };
+    return { f, entry, note, supplied };
+  }
+  const first = await round(1),
+    second = await round(2);
+  first.note.report(first.supplied);
+  const path = join(first.f.root, "rounds.json");
+  function inspect(rounds: unknown[], json = true) {
+    writeFileSync(
+      path,
+      JSON.stringify({
+        schemaVersion: 1,
+        rounds,
+        checks: { extras: { "example-task": ["key-overwrite"] } },
+      }),
+    );
+    return spawnSync(
+      process.execPath,
+      [resolve("dist/cli.js"), "report", "judge", "--rounds", path, ...(json ? ["--json"] : [])],
+      { encoding: "utf8", cwd: first.f.root, env: { ...process.env, PATH: first.f.root } },
+    );
+  }
+  const rounds = [first.entry, second.entry];
+  const result = inspect(rounds);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const r = JSON.parse(result.stdout);
+  assert.equal(r.explanation.baseline.passes, 1);
+  assert.equal(r.explanation.treatment.passes, 2);
+  assert.equal(r.explanation.gains.length, 1);
+  assert.equal(r.explanation.tasks, 1);
+  assert.equal(r.explanation.review.length, 2);
+  assert.equal(r.explanation.review[0].priority, "risk");
+  assert.deepEqual(r.explanation.review[0].lostRisks, ["compression"]);
+  assert.equal(r.rounds[0].saved.baseline, 0);
+  assert.equal(r.rounds[0].supplied, true);
+  assert.doesNotMatch(result.stdout, /private note|private answer|Matches fixture|PRIVATE_SKILL/);
+  const text = inspect(rounds, false).stdout;
+  assert.match(text, /1\/2 → 2\/2/);
+  assert.match(text, /0 of 1 grader gains improved target detection or decision support/);
+  assert.match(text, /full comparisons unresolved: 2\/2/i);
+  assert.match(text, /supplied regrade/i);
+  assert.match(text, /compression/);
+  assert.equal(text.match(/Does this conditional risk matter/g)?.length, 1);
+  assert.match(text, /Additional defects identified.*2\/2 → 2\/2/);
+  assert.match(text, /R2.*call-2.json.*notes line 1/);
+  assert.deepEqual(r.checks.extras.baseline, { count: 2, total: 2, unknown: 0 });
+  assert.equal(r.explanation.changedActions, 0);
+  assert.equal(r.explanation.knownActions, 0);
+  assert.match(text, /actions.*unknown/i);
+  second.note.row.baseline.extras = ["key-overwrite", "additional-loss"];
+  second.note.report();
+  const conflict = JSON.parse(inspect(rounds).stdout).explanation.review[0];
+  assert.equal(conflict.round, 2);
+  assert.equal(conflict.priority, "decision");
+  assert.deepEqual(conflict.disputedDefects, ["additional-loss"]);
+  assert.match(inspect(rounds, false).stdout, /additional-loss/);
+  assert.match(inspect([first.entry, first.entry]).stdout, /duplicate/i);
+  first.note.report({ ...first.supplied, comparisonBenchSha256: "a".repeat(64) });
+  assert.match(inspect(rounds).stdout, /bench/i);
+  assert.notEqual(inspect([{ ...first.entry, review: second.entry.review }]).status, 0);
+});
+
+test("structured judge compares both anonymous orders directly with grades and flags lost conditional risks", async (t) => {
+  const f = await reviewed(
+    t,
+    ["private answer", "skillfit-ok"],
+    (output) => {
+      const { extra, ...a } = structuredAnswer(output);
+      if (output === "private answer") {
+        a.limitation = "local";
+        a.findings.push(extra("compression", "risk"));
+      }
+      return a;
+    },
+    2,
+  );
+  const before = await readEvaluationReport(f.run);
+  const result = f.report();
+  assert.equal(result.savedDecision, before.acceptance.decision);
+  const p = result.pairs[0];
+  assert.equal(p.graderChange, "improved");
+  assert.equal(p.structured.impact, "gain-disputed");
+  assert.deepEqual(p.structured.comparison.lostRisks, ["compression"]);
+  assert.deepEqual(p.structured.comparison.lostExtras, []);
+  assert.deepEqual(
+    p.structured.baseline.map((n: { limitation: string }) => n.limitation),
+    ["local", "local"],
+  );
+  assert.deepEqual(p.structured.treatment[0].extras, ["key-overwrite"]);
+  assert.equal(result.explanation.advice, "keep-current");
+  assert.equal(result.explanation.gains[0].coreChange, "tied");
+  assert.deepEqual(result.explanation.review[0].lostRisks, ["compression"]);
+  const firstPage = f.inspect().stdout.split("Structured review")[0]!;
+  assert.match(firstPage, /Keep current/);
+  assert.match(firstPage, /example-task#1.*compression.*call-1.json/);
+  assert.doesNotMatch(firstPage, /private answer|Matches fixture/);
+  assert.match(f.inspect().stdout, /Conditional risks no longer mentioned: .*compression/);
+  const plan = JSON.parse(readFileSync(join(f.output, "plan.json"), "utf8"));
+  assert.equal(plan.pairs[0].assessment, "structured-v2");
+  const calls = [1, 2].map((i) =>
+    JSON.parse(readFileSync(join(f.output, "call-" + i + ".json"), "utf8")),
+  );
+  assert.notEqual(calls[0].firstCondition, calls[1].firstCondition);
+  for (const c of calls) {
+    assert.match(c.prompt, /evidenceQuality/);
+    assert.match(c.prompt, /limitation/);
+    assert.doesNotMatch(
+      c.prompt,
+      /baseline|treatment|PRIVATE_SKILL|exact-answer|compression|key-overwrite/,
+    );
+  }
+  assert.deepEqual(await readEvaluationReport(f.run), before);
+});
+
+test("a disputed extra cannot look like a gain or a missing risk when only its status changed", async (t) => {
+  const f = await reviewed(
+    t,
+    ["left", "right"],
+    (output, order) => {
+      const { extra, ...a } = structuredAnswer(output);
+      const item = extra("cost", "risk");
+      if (output === "right") item.status = "unknown";
+      a.findings.push(item);
+      if (output === "right" && order === 2) a.findings.push(extra("possible-loss", "defect"));
+      return a;
+    },
+    2,
+  );
+  const r = f.report().explanation;
+  assert.deepEqual(r.rows[0].lostRisks, []);
+  assert.deepEqual(r.rows[0].newDefects, []);
+  assert.equal(r.review[0].unstableDifference, true);
+  assert.equal(r.review[0].priority, "decision");
+  assert.match(f.inspect().stdout, /unsettled/i);
+});
+
+test("structured judge withholds gains when swapping order changes scope or causal evidence", async (t) => {
+  const f = await reviewed(
+    t,
+    ["left", "right"],
+    (output, order) => {
+      const { extra, ...a } = structuredAnswer(output);
+      if (output === "left") a.evidenceQuality = order === 1 ? "partial" : "complete";
+      if (output === "right") a.limitation = order === 1 ? "local" : "task";
+      return a;
+    },
+    2,
+  );
+  const p = f.report().pairs[0];
+  assert.equal(p.structured.impact, "unresolved");
+  assert.equal(p.structured.comparison, null);
+  assert.equal(p.reviewRequired, true);
+  assert.equal(p.baseline.orderDifference, "assessment");
+  assert.deepEqual(p.baseline.changedChecks, ["evidenceQuality"]);
+  assert.deepEqual(p.treatment.changedChecks, ["limitation"]);
+  assert.match(f.inspect().stdout, /Unresolved: example-task/);
+});
+
+test("structured judge treats unknown reasoning as unresolved even when both orders repeat the same gain", async (t) => {
+  const f = await reviewed(
+    t,
+    ["left", "right"],
+    (output) => {
+      const { extra, ...a } = structuredAnswer(output);
+      if (output === "left") a.target = "missed";
+      else a.evidenceQuality = "unknown";
+      return a;
+    },
+    2,
+  );
+  const p = f.report().pairs[0];
+  assert.equal(p.structured.impact, "unresolved");
+  assert.equal(p.reviewRequired, true);
+  assert.match(f.inspect().stdout, /Material gains: none/);
+});
+
+test("structured judge rejects duplicate causes, missing scope and invalid excerpts without another call", async (t) => {
+  const f = await fixture(t, ["same", "same"]);
+  writeFileSync(f.rubric, JSON.stringify({ ...f.spec, schemaVersion: 2 }));
+  const { extra, ...valid } = structuredAnswer("same");
+  const invalid = [
+    [
+      { ...valid, findings: [...valid.findings, extra("key-overwrite", "risk")] },
+      /distinct judge finding IDs/,
+    ],
+    [{ ...valid, limitation: undefined }, /limitation/],
+    [
+      { ...valid, findings: [valid.findings[0], { ...extra("test", "defect"), evidence: ["E9"] }] },
+      /invalid judge evidence/,
+    ],
+    [
+      { ...valid, findings: [valid.findings[0], extra("bad path", "risk")] },
+      /distinct judge finding IDs/,
+    ],
+    [{ ...valid, findings: [valid.findings[0], extra("test", "unknown")] }, /finding kind/],
+    [answer("same"), /evidence quality/],
+  ] as const;
+  for (const [i, [bad, expected]] of invalid.entries()) {
+    let calls = 0;
+    const opts = {
+      ...f.options({
+        describe: () => ({ kind: "mock", model: "offline" }),
+        run: async () => {
+          calls++;
+          return { output: JSON.stringify({ A: valid, B: bad }) };
+        },
+      }),
+      runGroup: "bad-" + i,
+    };
+    const { plan } = await judgeSaved(opts);
+    await assert.rejects(judgeSaved({ ...opts, dryRun: false, planSha: plan.sha256 }), expected);
+    assert.equal(calls, 1);
+    assert.equal(
+      JSON.parse(readFileSync(join(f.root, opts.runGroup, "review.json"), "utf8")).status,
+      "stopped",
+    );
+  }
+});
+
+test("structured judge reports confirmed discoveries even on a shared miss and withholds unstable IDs", async (t) => {
+  const run = (stable: boolean) =>
+    reviewed(
+      t,
+      ["left", "right"],
+      (output, order) => {
+        const { extra, ...a } = structuredAnswer(output);
+        a.target = "missed";
+        if (output === "right")
+          a.findings.push(extra(stable || order === 1 ? "read-error" : "throw-path", "defect"));
+        return a;
+      },
+      2,
+    );
+  const f = await run(true);
+  const p = f.report().pairs[0];
+  assert.equal(p.sharedMiss, true);
+  assert.equal(p.structured.impact, "material-gain");
+  assert.deepEqual(p.structured.comparison.gainedExtras, ["read-error"]);
+  assert.match(f.inspect().stdout, /new defects: read-error/);
+  const changed = (await run(false)).report().pairs[0];
+  assert.equal(changed.structured.impact, "unresolved");
+  assert.equal(changed.treatment.orderDifference, "assessment");
+  assert.equal(changed.reviewRequired, true);
+});
+
+test("Cursor stand-in runs the structured rubric in opposite orders, offline replay rejects edited labels", async (t) => {
+  const f = await fixture(t, ["private answer", "skillfit-ok"]);
+  writeFileSync(f.rubric, JSON.stringify({ ...f.spec, schemaVersion: 2 }));
+  const calls = fakeCursor(f.root);
+  const cli = (extra: string[]) =>
+    f.cli(["--judge-model", "structured-test", "--json", ...extra], "cursor");
+  const preview = cli(["--dry-run"]);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(existsSync(join(f.root, "calls")), false);
+  const { plan } = JSON.parse(preview.stdout);
+  assert.equal(plan.plannedCalls, 2);
+  assert.equal(plan.maxCalls, 2);
+  assert.equal(plan.agentCalls, 0);
+  const run = cli(["--plan-sha", plan.sha256]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const events = calls();
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[0].pair, events[1].pair.slice().reverse());
+  for (const event of events) {
+    assert.deepEqual(event.files, ["answerA.md", "answerB.md"]);
+    assert.doesNotMatch(event.prompt, /baseline|treatment|PRIVATE_SKILL|exact-answer|review.json/);
+    assert.match(event.prompt, /"evidenceQuality":"complete","limitation":"none"/);
+  }
+  const inspect = () =>
+    spawnSync(
+      process.execPath,
+      [resolve("dist/cli.js"), "report", "judge", f.run, f.rubric, f.output, "--json"],
+      {
+        cwd: f.root,
+        env: { ...process.env, HOME: f.root, USERPROFILE: f.root, PATH: f.root },
+        encoding: "utf8",
+      },
+    );
+  const result = inspect();
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const p = JSON.parse(result.stdout).pairs[0];
+  assert.equal(p.structured.impact, "evidence-only");
+  assert.equal(p.structured.comparison.evidenceChange, "improved");
+  const summary = join(f.output, "review.json");
+  const edited = JSON.parse(readFileSync(summary, "utf8"));
+  edited.pairs[0].orders[0].baseline.limitation = "local";
+  writeFileSync(summary, JSON.stringify(edited));
+  const tampered = inspect();
+  assert.equal(tampered.status, 2);
+  assert.match(tampered.stdout, /contradicts judge receipts/);
+  assert.equal(calls().length, 2);
 });

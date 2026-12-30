@@ -1,3 +1,4 @@
+import { summarizeCitations, citationChange } from "../measurement/citations.js";
 import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
@@ -6,8 +7,14 @@ import { sha256Text } from "../../shared/hash.js";
 import { record } from "../../shared/json.js";
 import { assessEvaluation } from "./assess.js";
 import { savedJudgeOrder } from "./judge-audit.js";
-import { savedAnswers, planPair, reviewedPair } from "./saved-answers.js";
+import { savedAnswers, planPair, reviewedPair, auditCitations } from "./saved-answers.js";
 import { analyzePair, summarizeDisagreements } from "../measurement/judge-disagreements.js";
+import {
+  explainPair,
+  explainResults,
+  reviewActions,
+  reviewSignals,
+} from "../measurement/review-explanation.js";
 
 export async function readJudgeReport(run: string, rubric: string, dir: string) {
   // Only open explicit inputs. A directory recorded by another host is never a read instruction.
@@ -36,7 +43,10 @@ export async function readJudgeReport(run: string, rubric: string, dir: string) 
     throw new Error("Judge plan mismatch. Check plan.json and review.json.");
   if (result.status !== "completed")
     throw new Error("Completed judge run required. Both orders must be present.");
-  const { manifest, audit, pairs, source } = await savedAnswers(resolve(run), resolve(rubric));
+  const { manifest, audit, pairs, source, comparisonIdentity } = await savedAnswers(
+    resolve(run),
+    resolve(rubric),
+  );
   const { run: recordedPath, ...identity } = record(plan.source, "judge source");
   const calls = pairs.length * 2;
   if (
@@ -60,14 +70,17 @@ export async function readJudgeReport(run: string, rubric: string, dir: string) 
   const rows = pairs.map((pair, i) => {
     const label = pair.taskId + " trial " + pair.trial;
     const grade = audit.pairs?.find((p) => p.taskId === pair.taskId && p.trial === pair.trial);
-    const expected = planPair(pair);
+    // Rebuild older receipts with their original summary-only citation scope.
+    const legacy = !("citationAudit" in record(planned[i], "planned pair"));
+    if (legacy && pair.structured) throw new Error("Missing structured plan for " + label);
+    const expected = planPair(pair, legacy);
     if (!grade?.graded || !same(expected, planned[i]))
       throw new Error("Missing grade or mismatched judge input for " + label);
     const receipts = [1, 2].map((n) => "call-" + (2 * i + n) + ".json");
     const orders = receipts.map((file, index) => {
       const value = read(file);
       try {
-        return savedJudgeOrder(value, pair, sha256, index, plan.executor);
+        return savedJudgeOrder(value, pair, sha256, index, plan.executor, legacy);
       } catch {
         throw new Error("Invalid judge receipt or order for " + label + " in " + file);
       }
@@ -75,12 +88,18 @@ export async function readJudgeReport(run: string, rubric: string, dir: string) 
     const review = reviewedPair(expected, orders);
     if (!same(reviewed[i], review))
       throw new Error("review.json contradicts judge receipts for " + label);
+    const citationAudit = expected.citationAudit ?? auditCitations(pair);
     return {
       ...analyzePair(grade, orders),
+      actions: reviewActions(pair),
+      signals: reviewSignals(orders),
       failedChecks: pair.failedChecks,
       receipts,
       reviewRequired: review.reviewRequired,
       citations: expected.citations,
+      savedCitationScope: legacy ? "summary" : "all",
+      citationAudit,
+      citationChange: citationChange(citationAudit),
     };
   });
   return {
@@ -88,9 +107,19 @@ export async function readJudgeReport(run: string, rubric: string, dir: string) 
     kind: "skillfit.judge-disagreements",
     advisoryOnly: true,
     planSha256: sha256,
+    manifestSha256: source.manifestSha256,
+    savedBenchSha256: source.benchSha256,
+    comparisonSha256: sha256Text(
+      JSON.stringify([comparisonIdentity(), source.rubricSha256, plan.judgeAgent, plan.executor]),
+    ),
     savedDecision: acceptance.decision,
+    explanation: explainResults(
+      rows.map((p) => explainPair(p)),
+      [acceptance.decision],
+    ),
     reasons: acceptance.reasons,
     summary: summarizeDisagreements(rows),
+    citationSummary: summarizeCitations(rows),
     pairs: rows,
   };
 }

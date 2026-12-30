@@ -1,6 +1,6 @@
+import { inspectCitations } from "../measurement/citations.js";
 import {
   compareOrders,
-  citationChecks,
   semanticPrompt,
   type SemanticOrder,
 } from "../measurement/semantic-judge.js";
@@ -9,7 +9,7 @@ import { join, posix } from "node:path";
 import { loadBench, selectBenchTasks } from "../../bench/read.js";
 import { keys, numeric, record, text } from "../../shared/json.js";
 import { readComponentJson } from "../../shared/read-json.js";
-import { sha256Text } from "../../shared/hash.js";
+import { hashFileSet, sha256Text } from "../../shared/hash.js";
 import { auditEvaluation } from "./audit.js";
 import { parseEvalReport } from "./manifest.js";
 import { verifyInputSnapshot } from "./input-snapshot.js";
@@ -38,11 +38,11 @@ export async function savedAnswers(run: string, rubricPath: string) {
   const spec = record(rubric.value, "rubric");
   keys(spec, ["schemaVersion", "tasks"], "rubric");
   if (
-    spec.schemaVersion !== 1 ||
+    (spec.schemaVersion !== 1 && spec.schemaVersion !== 2) ||
     !Array.isArray(spec.tasks) ||
     spec.tasks.length !== bench.tasks.length
   )
-    throw new Error("Expected a schemaVersion 1 rubric with one entry per evaluated task.");
+    throw new Error("Expected a schemaVersion 1 or 2 rubric with one entry per evaluated task.");
   const rules = spec.tasks.map((t) => record(t, "rubric task"));
   const pairs = [];
   for (const task of bench.tasks) {
@@ -91,6 +91,7 @@ export async function savedAnswers(run: string, rubricPath: string) {
       const baseline = read("baseline"),
         treatment = read("treatment");
       pairs.push({
+        structured: spec.schemaVersion === 2,
         taskId: task.id,
         trial,
         prompt,
@@ -105,6 +106,33 @@ export async function savedAnswers(run: string, rubricPath: string) {
   return {
     manifest: manifest.value,
     audit,
+    // A grader-only revision may change the bench hash. Bind the actual task
+    // inputs separately before comparing explicitly supplied regrades.
+    comparisonIdentity: () =>
+      sha256Text(
+        JSON.stringify({
+          target: report.target,
+          baseline: report.baselineTarget,
+          executor: report.executor,
+          agent: native.agent,
+          input: report.inputMode,
+          delivery: report.skillDelivery,
+          trials: report.trials,
+          scope: report.measurementScope,
+          tasks: bench.tasks.map((task) => {
+            const prefix = task.fixture.replaceAll("\\", "/") + "/";
+            return [
+              task.id,
+              hashFileSet(
+                root,
+                [task.prompt, ...entry.files.filter((f) => f.startsWith(prefix))].sort(),
+              ),
+              entry.directories.filter((d) => d.startsWith(prefix)),
+              entry.executableFiles.filter((f) => f.startsWith(prefix)),
+            ];
+          }),
+        }),
+      ),
     source: {
       run,
       manifestSha256: manifest.sha256,
@@ -119,15 +147,25 @@ export async function savedAnswers(run: string, rubricPath: string) {
 
 export type SavedPair = Awaited<ReturnType<typeof savedAnswers>>["pairs"][number];
 
-export function planPair(p: SavedPair) {
-  const citations = { matched: 0, mismatch: 0, unknown: 0 };
-  for (const output of [p.baselineOutput, p.treatmentOutput])
-    for (const check of citationChecks(output, p.evidence)) citations[check]++;
+export function auditCitations(p: SavedPair) {
   return {
+    baseline: inspectCitations(p.baselineOutput, p.evidence),
+    treatment: inspectCitations(p.treatmentOutput, p.evidence),
+  };
+}
+
+export function planPair(p: SavedPair, legacy = false) {
+  const citationAudit = auditCitations(p);
+  const citations = { matched: 0, mismatch: 0, unknown: 0 };
+  for (const checks of Object.values(citationAudit))
+    for (const check of checks) if (!legacy || check.finding === null) citations[check.status]++;
+  return {
+    ...(p.structured ? { assessment: "structured-v2" } : {}),
     taskId: p.taskId,
     trial: p.trial,
     evidenceRanges: p.evidence.length,
     citations,
+    ...(legacy ? {} : { citationAudit }),
     inputSha256: sha256Text(
       semanticPrompt(
         p.prompt,
@@ -136,6 +174,7 @@ export function planPair(p: SavedPair) {
         p.baselineOutput,
         p.treatmentOutput,
         "preview",
+        { legacy, structured: p.structured },
       ),
     ),
   };

@@ -64,7 +64,11 @@ export async function judgePair(
     clock?: ExecutionClock;
     beforeCall?: (callIndex: 1 | 2) => ExecutorRunOptions | void;
     onCall?: (receipt: JudgeCallReceipt) => void;
-    semantic?: { evidence: Excerpt[]; onOrder: (order: SemanticOrder) => void };
+    semantic?: {
+      structured: boolean;
+      evidence: Excerpt[];
+      onOrder: (order: SemanticOrder) => void;
+    };
   },
 ): Promise<JudgeResult> {
   const [first, second] = judgeOrder(args.seed);
@@ -92,6 +96,7 @@ export async function judgePair(
               answerA,
               answerB,
               randomBytes(8).toString("hex"),
+              args.semantic,
             )
           : buildJudgePrompt(args.taskPromptText, args.rubricText ?? null, answerA, answerB);
         const startedWall = clock.wallNow(),
@@ -142,6 +147,7 @@ export async function judgePair(
                 answerB,
                 args.semantic.evidence.map((e) => e.id),
                 firstCondition,
+                args.semantic.structured,
               );
               args.semantic.onOrder(order);
               scores = {
