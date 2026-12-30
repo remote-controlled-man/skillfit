@@ -1,8 +1,13 @@
 # Development tools
 
 After installing development dependencies, `npm test` builds the CLI and runs
-all offline regressions. Tests use injected executors and temporary directories;
-they do not call a live agent or change personal configuration.
+all offline regressions with a fresh home, a restricted tool path and no inherited
+API keys. Tests use injected executors or local fakes. The default HTTP transport
+only permits the loopback MCP fixture.
+
+For a focused check after building, pass the test file to
+`node tools/verify/offline-tests.mjs` to keep the same isolation. Running
+`node --test` directly bypasses the suite's environment and HTTP guards.
 
 | Task | Entry point |
 | --- | --- |
@@ -10,7 +15,7 @@ they do not call a live agent or change personal configuration.
 | Module roles and runtime dependencies | `node tools/verify/check-architecture.mjs` |
 | Contributed bench integrity | `node tools/verify/check-contrib-benches.mjs` |
 | npm inventory, retained recipes and size bounds | `node tools/verify/check-package.mjs <pack.json>` |
-| Node capability/minimum checks after building | `node --test tools/verify/node-minimum.test.mjs` |
+| Node capability/minimum checks after building | `node tools/verify/offline-tests.mjs tools/verify/node-minimum.test.mjs` |
 | Pull request and issue title format | `PR_TITLE="docs: example" node tools/verify/pr-title.mjs` |
 
 [Architecture and maintenance](../docs/maintainers/architecture.md) explains current

@@ -771,7 +771,14 @@ test("request preflight failures produce JSON-only per-case diagnostics without 
     spawnSync(process.execPath, [cli, "eval", "--request", request, ...args], {
       encoding: "utf8",
       timeout: 20_000,
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
+      env: {
+        ...process.env,
+        HOME: f.root,
+        USERPROFILE: f.root,
+        CODEX_HOME: join(f.root, "codex"),
+        SKILLFIT_JUDGE: "0",
+        PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+      },
     });
   const preview = invoke(["--dry-run"]);
   assert.equal(preview.status, 0, preview.stderr);

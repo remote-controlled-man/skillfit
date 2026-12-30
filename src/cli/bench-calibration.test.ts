@@ -38,6 +38,21 @@ async function fixture(t: TestContext, kind: "output" | "command" = "output") {
   return { root, dir, runsRoot: join(root, "runs"), runGroup: "calibration" };
 }
 
+// Profile selection reads the process home before sessionOptions are applied.
+// These tests must also be safe when run directly with node --test.
+function isolateProfile(t: TestContext, root: string) {
+  const home = join(root, "home");
+  mkdirSync(home);
+  for (const key of ["HOME", "USERPROFILE", "CODEX_HOME", "PATH"]) {
+    const previous = process.env[key];
+    process.env[key] = key === "CODEX_HOME" ? join(home, "codex") : home;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+}
+
 test("calibration refuses a solved fixture or broken oracle before any executor, version probe or native output", async (t) => {
   for (const gate of ["untouched", "oracle"] as const)
     await t.test(gate, async (t) => {
@@ -92,6 +107,7 @@ test("calibration refuses a solved fixture or broken oracle before any executor,
 test("calibration preview fingerprints settings without executing verifier/oracle and rejects a stale plan", async (t) => {
   const f = await fixture(t),
     sentinel = join(f.root, "probe");
+  isolateProfile(t, f.root);
   writeFileSync(
     join(f.dir, "tasks/example-task/verify.mjs"),
     `import{writeFileSync}from'node:fs';writeFileSync(${JSON.stringify(sentinel)},'bad');process.exit(1);`,
@@ -114,6 +130,7 @@ test("calibration preview fingerprints settings without executing verifier/oracl
   assert.equal(plan.plannedCalls, 2);
   assert.equal(plan.maxCalls, 2);
   assert.equal(plan.agentPreflight.status, "blocked");
+  assert.ok(!plan.agentPreflight.checks.some((check) => check.code === "EVALUATION_PROFILE"));
   assert.ok(
     plan.agentPreflight.checks.some(
       (check) => check.code === "AUTHENTICATION" && check.status === "UNKNOWN",
@@ -145,8 +162,9 @@ test("calibration preview fingerprints settings without executing verifier/oracl
   assert.match(lines.join("\n"), /no verifier, oracle or agent started/);
 });
 
-test("strict calibration exposes typed Agent and case preflight failures without changing legacy bench check", async (t) => {
+test("strict calibration exposes typed Agent preflight failures without access to a logged-in agent", async (t) => {
   const f = await fixture(t, "command");
+  isolateProfile(t, f.root);
   await assert.rejects(
     runBenchCalibration({
       dir: f.dir,
@@ -162,8 +180,15 @@ test("strict calibration exposes typed Agent and case preflight failures without
       log: () => {},
     }),
     (error: unknown) =>
-      error instanceof AgentPreflightFailed && error.agentPreflight.status === "blocked",
+      error instanceof AgentPreflightFailed &&
+      error.agentPreflight.status === "blocked" &&
+      !error.agentPreflight.checks.some((check) => check.code === "EVALUATION_PROFILE"),
   );
+  assert.ok(!existsSync(f.runsRoot));
+});
+
+test("strict calibration reports a typed case failure before starting the injected executor", async (t) => {
+  const f = await fixture(t, "command");
   writeFileSync(join(f.dir, "tasks/example-task/verify.mjs"), "process.exit(0);");
   let calls = 0;
   const executor: Executor = {

@@ -258,14 +258,14 @@ function main(mode) {
     const result =
       mode === "minimum"
         ? run(process.execPath, [
-            "--test",
+            "tools/verify/offline-tests.mjs",
             "--test-reporter=tap",
             "tools/verify/node-minimum.test.mjs",
           ])
         : scope.scope === "full"
           ? run("npm", ["test"])
           : run(process.execPath, [
-              "--test",
+              "tools/verify/offline-tests.mjs",
               "--test-reporter=tap",
               "tools/verify/check-package.test.mjs",
               "tools/verify/check-docs.test.mjs",
