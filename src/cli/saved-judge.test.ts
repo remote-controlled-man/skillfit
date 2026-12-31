@@ -33,8 +33,8 @@ async function fixture(t: TestContext, outputs = ["left response", "right respon
     bench,
     runsRoot: root,
     runGroup: "original",
-    trials: 1,
-    maxCalls: 2,
+    trials: outputs.length / 2,
+    maxCalls: outputs.length,
     executor: {
       describe: () => ({ kind: "mock", model: "offline" }),
       run: async () => ({ output: outputs[count++]! }),
@@ -93,6 +93,45 @@ async function fixture(t: TestContext, outputs = ["left response", "right respon
   });
   return { root, run, rubric, spec, cli, task, options, output: join(root, "opinions") };
 }
+
+function tierCli(f: Awaited<ReturnType<typeof fixture>>, ...args: string[]) {
+  return spawnSync(process.execPath, [resolve("dist/cli.js"), ...args], {
+    cwd: f.root,
+    encoding: "utf8",
+    env: { ...process.env, HOME: f.root, USERPROFILE: f.root, PATH: f.root },
+  });
+}
+
+test("tiered judge defaults to Grok, budgets only two anonymous orders and never starts a second judge implicitly", async (t) => {
+  const f = await fixture(t);
+  const calls = fakeCursor(f.root);
+  const args = [
+    "judge",
+    f.run,
+    f.rubric,
+    "--runs-root",
+    f.root,
+    "--run-group",
+    "opinions",
+    "--max-calls",
+    "2",
+    "--json",
+  ];
+  const preview = tierCli(f, ...args, "--dry-run");
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  const { plan } = JSON.parse(preview.stdout);
+  assert.equal(plan.plannedCalls, 2);
+  assert.equal(plan.executor.modelIntent.requested, "grok-4.7-medium");
+  assert.equal(plan.tier.stage, "first");
+  assert.equal(existsSync(f.output), false);
+  const live = tierCli(f, ...args, "--plan-sha", plan.sha256);
+  assert.equal(live.status, 0, live.stdout + live.stderr);
+  assert.deepEqual(
+    calls().map((c) => c.args.at(-1)),
+    ["grok-4.7-medium", "grok-4.7-medium"],
+  );
+  assert.deepEqual(calls()[0].pair, calls()[1].pair.reverse());
+});
 
 test("judge previews only sealed answers, both orders, CLI readiness and a hard cap without writing", async (t) => {
   const f = await fixture(t);
@@ -170,7 +209,7 @@ function answer(quote: string) {
   };
 }
 
-function fakeCursor(root: string) {
+function fakeCursor(root: string, customize = "") {
   const file = join(root, "fake.cjs");
   writeFileSync(
     file,
@@ -192,7 +231,9 @@ function fakeCursor(root: string) {
     const judge = quote => args.at(-1) === "structured-test"
       ? {...answer(quote),evidenceQuality:quote==="skillfit-ok"?"complete":"partial",limitation:"none"}
       : answer(quote);
-    console.log(JSON.stringify({ A:judge(pair[0]), B:judge(pair[1]) }));
+    const response = { A:judge(pair[0]), B:judge(pair[1]) };
+    ${customize}
+    console.log(JSON.stringify(response));
   `,
   );
   const windows = process.platform === "win32";
@@ -1264,4 +1305,255 @@ test("Cursor stand-in runs the structured rubric in opposite orders, offline rep
   assert.equal(tampered.status, 2);
   assert.match(tampered.stdout, /contradicts judge receipts/);
   assert.equal(calls().length, 2);
+});
+
+async function firstTier(t: TestContext, customize: string) {
+  const f = await fixture(t, ["one", "two", "three", "four"]);
+  const calls = fakeCursor(f.root, customize);
+  const base = ["judge", f.run, f.rubric, "--runs-root", f.root];
+  const args = [...base, "--run-group", "opinions", "--max-calls", "4", "--json"];
+  const { plan } = JSON.parse(tierCli(f, ...args, "--dry-run").stdout);
+  const result = tierCli(f, ...args, "--plan-sha", plan.sha256);
+  const report = (...extra: string[]) =>
+    tierCli(f, "report", "judge", f.run, f.rubric, f.output, "--tiered", ...extra);
+  return { ...f, base, report, calls, result, plan };
+}
+
+const flip = `
+  for(const [k,o] of Object.entries(response)) {
+    if (o.findings[0].quote === "four" && k==="A") o.decision="overblock";
+    o.findings[0].why = k;
+  }`;
+
+test("tiered report only routes the flipped trial, keeps wording and shared grader differences visible and leaves the saved decision alone", async (t) => {
+  const f = await firstTier(t, flip);
+  assert.equal(f.result.status, 0, f.result.stdout);
+  const run = f.report("--json");
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const r = JSON.parse(run.stdout);
+  assert.equal(r.savedDecision, (await readEvaluationReport(f.run)).acceptance.decision);
+  assert.equal(r.advisoryOnly, true);
+  assert.deepEqual(
+    r.pairs.map((p: { needsReview: boolean }) => p.needsReview),
+    [false, true],
+  );
+  assert.deepEqual(r.pairs[0].first.graderDisagreements, ["baseline", "treatment"]);
+  assert.ok(r.pairs[1].reasons.includes("order-split"));
+  assert.equal(r.sonnetCalls, 2);
+  assert.equal(r.savedSonnetCalls, 2);
+  assert.equal(r.calls, 0);
+  assert.doesNotMatch(run.stdout, /PRIVATE_SKILL|private tail|Matches fixture/);
+  assert.match(f.report().stdout, /example-task.*2.*order-split/);
+  assert.equal(f.calls().length, 4);
+});
+
+test("tiered Sonnet preview and execution select only disputed trials and bind the reviewed first pass", async (t) => {
+  const f = await firstTier(t, flip);
+  const args = [
+    ...f.base,
+    "--review-from",
+    f.output,
+    "--run-group",
+    "second",
+    "--max-calls",
+    "2",
+    "--json",
+  ];
+  const preview = tierCli(f, ...args, "--dry-run");
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  const { plan } = JSON.parse(preview.stdout);
+  assert.equal(plan.plannedCalls, 2);
+  assert.deepEqual(
+    plan.pairs.map((p: { trial: number }) => p.trial),
+    [2],
+  );
+  assert.equal(plan.executor.modelIntent.requested, "claude-sonnet-5-6-high");
+  assert.ok(plan.tier.selection[0].reasons.includes("order-split"));
+  assert.equal(f.calls().length, 4);
+  const small = tierCli(f, ...args.slice(0, -2), "1", "--json", "--dry-run");
+  assert.match(small.stdout, /exceeding --max-calls/);
+  const wrong = tierCli(f, ...args, "--plan-sha", f.plan.sha256);
+  assert.match(wrong.stdout, /plan changed/);
+  assert.equal(f.calls().length, 4);
+  const live = tierCli(f, ...args, "--plan-sha", plan.sha256);
+  assert.equal(live.status, 0, live.stdout + live.stderr);
+  assert.deepEqual(
+    f
+      .calls()
+      .slice(4)
+      .map((c) => c.args.at(-1)),
+    Array(2).fill("claude-sonnet-5-6-high"),
+  );
+  assert.deepEqual(f.calls().length, 6);
+  assert.deepEqual(f.calls()[4].pair.sort(), ["four", "three"]);
+  assert.deepEqual(f.calls()[4].pair, f.calls()[5].pair.reverse());
+  const res = f.report("--second-judge", join(f.root, "second"), "--json");
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const r = JSON.parse(res.stdout);
+  assert.equal(r.pairs[0].second, null);
+  assert.equal(r.pairs[1].outcome, "manual");
+  assert.equal(r.secondCallsRecorded, 2);
+  const bad = f.report("--second-judge", f.output, "--json");
+  assert.notEqual(bad.status, 0);
+  assert.equal(f.calls().length, 6);
+});
+
+test("tiered review quarantines invalid quotations, does not replace a vote and still assesses later trials", async (t) => {
+  const f = await firstTier(
+    t,
+    `
+    if (pair[0]==="one") response.A.findings[0].quote="private invented quote";
+  `,
+  );
+  assert.equal(f.calls().length, 4);
+  const saved = JSON.parse(readFileSync(join(f.output, "review.json"), "utf8"));
+  assert.equal(saved.status, "incomplete");
+  assert.equal(saved.pairs.length, 1);
+  const got = f.report("--json");
+  assert.equal(got.status, 0, got.stdout + got.stderr);
+  assert.doesNotMatch(got.stdout, /private invented quote/);
+  const r = JSON.parse(got.stdout);
+  assert.equal(r.firstValidCalls, 3);
+  assert.equal(r.pairs[0].first.baseline, undefined);
+  assert.deepEqual(r.pairs[0].reasons, ["invalid-quote"]);
+  assert.equal(r.pairs[1].needsReview, false);
+  assert.equal(r.sonnetCalls, 2);
+  assert.notEqual(tierCli(f, "report", "judge", f.run, f.rubric, f.output).status, 0);
+  const file = join(f.output, "call-1.json");
+  const call = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...call, seed: "swapped" }));
+  assert.notEqual(f.report("--json").status, 0);
+});
+
+test("tiered stopped batches accept only independently audited orders for an unstarted pair", async (t) => {
+  const f = await firstTier(
+    t,
+    `
+    if(fs.readFileSync(path.join(__dirname,"calls"),"utf8").trim().split("\\n").length===2)
+      response.B.findings[0].quote="invented";
+  `,
+  );
+  const file = join(f.output, "review.json");
+  const result = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(result.status, "incomplete");
+  const supplement = join(f.root, "supplement");
+  mkdirSync(supplement);
+  for (const i of [1, 2]) {
+    const original = join(f.output, "call-" + (i + 2) + ".json");
+    writeFileSync(join(supplement, "call-" + i + ".json"), readFileSync(original));
+    rmSync(original);
+  }
+  writeFileSync(file, JSON.stringify({ ...result, calls: 2, pairs: [], status: "stopped" }));
+  const partial = f.report("--json");
+  assert.equal(partial.status, 0, partial.stdout + partial.stderr);
+  const before = JSON.parse(partial.stdout);
+  assert.deepEqual(before.pairs[1].reasons, ["missing-order"]);
+  assert.equal(before.savedSonnetCalls, 0);
+  const inspect = () => f.report("--supplement", supplement, "--json");
+  const good = inspect();
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  const r = JSON.parse(good.stdout);
+  assert.equal(r.firstStatus, "stopped");
+  assert.equal(r.firstCallsRecorded, 4);
+  assert.equal(r.firstValidCalls, 3);
+  assert.deepEqual(r.pairs[0].reasons, ["invalid-quote"]);
+  assert.deepEqual(r.pairs[1].reasons, []);
+  assert.equal(r.savedSonnetCalls, 2);
+  assert.notEqual(f.report("--supplement", f.output).status, 0);
+  const overlap = join(f.output, "call-3.json");
+  writeFileSync(overlap, readFileSync(join(supplement, "call-1.json")));
+  assert.match(inspect().stdout, /receipt count/);
+  rmSync(overlap);
+  const path = join(supplement, "call-2.json");
+  const old = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...old, output: "private invalid replacement" }));
+  const rejected = inspect();
+  assert.notEqual(rejected.status, 0);
+  assert.doesNotMatch(rejected.stdout, /private invalid replacement/);
+  assert.equal(f.calls().length, 4);
+});
+
+test("tiered routing catches uncertain blockers and masked target losses, then isolates remaining human checks", async (t) => {
+  const f = await firstTier(
+    t,
+    `
+    for(const side of Object.values(response)){
+      if(side.findings[0].quote==="one"){
+        side.findings[0].blocking=true;
+        side.findings[0].status="unknown";
+      }
+      if(side.findings[0].quote==="three")side.decision="overblock";
+      if(side.findings[0].quote==="four")side.target="missed";
+    }
+  `,
+  );
+  const r = JSON.parse(f.report("--json").stdout);
+  assert.ok(r.pairs[0].reasons.includes("unsupported-blocker"));
+  assert.ok(r.pairs[1].reasons.includes("mixed-outcome"));
+  assert.equal(r.sonnetCalls, 4);
+  assert.equal(r.savedSonnetCalls, 0);
+  assert.match(f.report().stdout, /--review-from/);
+  const saved = JSON.parse(f.result.stdout);
+  assert.deepEqual(saved.routing.pairs, r.pairs);
+});
+
+test("tiered execution errors stop immediately, do not count absent orders as savings and cannot spend again", async (t) => {
+  const f = await firstTier(t, "process.exit(9)");
+  assert.notEqual(f.result.status, 0);
+  assert.equal(f.calls().length, 1);
+  const r = JSON.parse(f.report("--json").stdout);
+  assert.equal(r.firstStatus, "stopped");
+  assert.equal(r.savedSonnetCalls, 0);
+  assert.equal(r.pairs[0].outcome, "manual");
+  assert.equal(r.pairs[1].outcome, "manual");
+  const p = tierCli(
+    f,
+    ...f.base,
+    "--review-from",
+    f.output,
+    "--run-group",
+    "second",
+    "--max-calls",
+    "4",
+    "--dry-run",
+    "--json",
+  );
+  assert.match(p.stdout, /Incomplete first pass/);
+  assert.equal(f.calls().length, 1);
+});
+
+test("tiered screening escalates a blocker whose grounding flips but never spends on a stale first pass", async (t) => {
+  const f = await firstTier(
+    t,
+    `
+    for(const [key,a] of Object.entries(response)){
+      a.findings[0].blocking=true;
+      if(a.findings[0].quote==="one") a.grounded=key==="A";
+    }
+  `,
+  );
+  const screen = JSON.parse(f.report("--json").stdout);
+  assert.deepEqual(screen.pairs[0].reasons, ["unstable-blocker"]);
+  assert.equal(screen.sonnetCalls, 2);
+  const args = [
+    ...f.base,
+    "--review-from",
+    f.output,
+    "--run-group",
+    "second",
+    "--max-calls",
+    "2",
+    "--json",
+  ];
+  const { plan } = JSON.parse(tierCli(f, ...args, "--dry-run").stdout);
+  const path = join(f.output, "call-1.json");
+  const receipt = JSON.parse(readFileSync(path, "utf8"));
+  // Reformatting this valid JSON response preserves its parsed orders and scores.
+  receipt.output += " ";
+  writeFileSync(path, JSON.stringify(receipt));
+  const attempt = tierCli(f, ...args, "--plan-sha", plan.sha256);
+  assert.notEqual(attempt.status, 0);
+  assert.match(attempt.stdout, /plan changed/);
+  assert.equal(f.calls().length, 4);
+  assert.equal(existsSync(join(f.root, "second")), false);
 });

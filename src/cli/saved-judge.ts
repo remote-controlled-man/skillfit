@@ -1,6 +1,7 @@
 import {
   judgeSaved,
   readJudgeReport,
+  readTieredReport,
   readBlindReview,
   readReviewRounds,
 } from "../evaluation/application/saved-judge.js";
@@ -14,6 +15,8 @@ export async function runSavedJudge(positionals: string[], values: Flags) {
     const allowed = [
       "judge-agent",
       "judge-model",
+      "review-from",
+      "supplement",
       "max-calls",
       "run-group",
       "runs-root",
@@ -26,18 +29,21 @@ export async function runSavedJudge(positionals: string[], values: Flags) {
         throw new Error(`--${flag} is unsupported by judge.`);
     if (
       positionals.length !== 3 ||
-      !values["judge-agent"] ||
+      (values["judge-agent"] === undefined && values["judge-model"] !== undefined) ||
+      (values["judge-agent"] !== undefined && values["review-from"] !== undefined) ||
       !values["run-group"] ||
       !values["max-calls"]
     )
       throw new Error(
-        "Usage: skillfit judge <run-dir> <rubric.json> --judge-agent <id> --run-group <fresh> --max-calls <n> --dry-run",
+        "Usage: skillfit judge <run-dir> <rubric.json> [--judge-agent <id> [--judge-model <id>]] --run-group <fresh> --max-calls <n> --dry-run",
       );
     const options = {
       run: positionals[1]!,
       rubric: positionals[2]!,
       judgeAgent: values["judge-agent"],
       judgeModel: values["judge-model"],
+      reviewFrom: values["review-from"],
+      supplement: values.supplement,
       maxCalls: Number(values["max-calls"]),
       runsRoot: values["runs-root"],
       runGroup: values["run-group"],
@@ -48,11 +54,41 @@ export async function runSavedJudge(positionals: string[], values: Flags) {
       ? await judgeSaved(options)
       : await withEvaluationInterrupts(() => judgeSaved(options));
     const { plan } = result;
-    if (values.json) console.log(JSON.stringify(result, null, 2));
+    const selection = plan.tier && "selection" in plan.tier ? plan.tier.selection : undefined;
+    const routing =
+      plan.tier && result.calls > 0
+        ? await readTieredReport(
+            options.run,
+            options.rubric,
+            options.reviewFrom ?? plan.outputDir,
+            options.reviewFrom ? plan.outputDir : undefined,
+            options.supplement,
+          )
+        : undefined;
+    function details() {
+      if (routing) return [formatTiers(routing)];
+      if (!result.pairs.length)
+        return [
+          "Only confirm if the judge may receive both answers, the task, criteria and selected fixture text.",
+          "No token or price limit. No primary reruns or changes to the saved verdict.",
+        ];
+      return result.pairs.map(
+        (p) =>
+          `${p.taskId} · trial ${p.trial} · ${p.consistent ? "orders agree" : "orders differ"} · ${p.reviewRequired ? "inspect evidence" : "no review flags"}`,
+      );
+    }
+    if (values.json) console.log(JSON.stringify({ ...result, routing }, null, 2));
     else
       console.log(
         [
           `Saved-answer judge · ${result.status} · advisory only`,
+          ...(plan.tier
+            ? [
+                plan.tier.stage === "first"
+                  ? "Grok screening only · no automatic Sonnet calls"
+                  : "Sonnet review · disputed pairs only",
+              ]
+            : []),
           `${plan.answers} saved answers · ${plan.pairs.length} anonymous pairs · AB and BA`,
           `Primary calls: 0 · judge calls planned: ${plan.plannedCalls} · ceiling: ${plan.maxCalls} · actual: ${result.calls}`,
           `Judge: ${plan.judgeAgent} · ${plan.executable ? "CLI available" : "CLI unavailable"} · login and model family not verified by preview`,
@@ -68,25 +104,18 @@ export async function runSavedJudge(positionals: string[], values: Flags) {
             : []),
           "Assess target, decision, attribution and extra findings. Citation counts: matched / mismatch / unknown.",
           ...plan.pairs.map(
-            (p) =>
+            (p, index) =>
               `${p.taskId} · trial ${p.trial} · ${p.evidenceRanges} excerpts · citations ${p.citations.matched}/${p.citations.mismatch}/${p.citations.unknown} · ${
                 Object.values(p.citationAudit ?? {})
                   .flat()
                   .filter((c) => c.short && c.status === "matched").length
-              } short matches · 2 judge calls`,
+              } short matches · 2 judge calls` +
+              (selection ? " · " + selection[index]!.reasons.join(", ") : ""),
           ),
-          ...(result.pairs.length
-            ? result.pairs.map(
-                (p) =>
-                  `${p.taskId} · trial ${p.trial} · ${p.consistent ? "orders agree" : "orders differ"} · ${p.reviewRequired ? "inspect evidence" : "no review flags"}`,
-              )
-            : [
-                "Only confirm if the judge may receive both answers, the task, criteria and selected fixture text.",
-                "No token or price limit. No primary reruns or changes to the saved verdict.",
-              ]),
+          ...details(),
           "Plan SHA: " + plan.sha256,
           "Output: " + plan.outputDir,
-          ...(result.status === "completed"
+          ...(result.status === "completed" && !routing
             ? [
                 "Compare with saved grades offline: skillfit report judge <run-dir> <rubric.json> <judge-dir>",
               ]
@@ -102,6 +131,25 @@ export async function runJudgeReport(positionals: string[], values: Flags) {
   try {
     const [, mode, run, rubric, dir, notes] = positionals;
     const blind = mode === "review";
+    if (!blind && values.tiered) {
+      if (
+        positionals.length !== 5 ||
+        !run ||
+        !rubric ||
+        !dir ||
+        Object.entries(values).some(
+          ([k, v]) =>
+            !["tiered", "json", "second-judge", "supplement"].includes(k) &&
+            v !== false &&
+            v !== undefined,
+        )
+      )
+        throw new Error(
+          "Usage: skillfit report judge <run-dir> <rubric.json> <first-dir> --tiered [--json]",
+        );
+      const r = await readTieredReport(run, rubric, dir, values["second-judge"], values.supplement);
+      return console.log(values.json ? JSON.stringify(r, null, 2) : formatTiers(r));
+    }
     if (!blind && values.rounds !== undefined) {
       if (
         positionals.length !== 2 ||
@@ -157,6 +205,98 @@ export async function runJudgeReport(positionals: string[], values: Flags) {
   } catch (error) {
     judgeError(error, values.json);
   }
+}
+
+function formatTiers(r: Awaited<ReturnType<typeof readTieredReport>>) {
+  type Stage = (typeof r.pairs)[number]["first"];
+  const describe = (stage: Stage) => {
+    if (!stage.valid) return "no double-order conclusion";
+    const votes = (values: string[]) => [...new Set(values)].join(" / ");
+    const side = (arm: typeof stage.baseline) =>
+      votes(arm.targets) +
+      " (" +
+      votes(arm.decisions) +
+      ")" +
+      (arm.grounded.includes(false) ? " [check grounding]" : "");
+    const mismatch = stage.graderDisagreements.join(", ");
+    const uncertain = [...new Set([...stage.baseline.uncertain, ...stage.treatment.uncertain])];
+    return [
+      "baseline " + side(stage.baseline) + " vs treatment " + side(stage.treatment),
+      "grader " + stage.graderChange + ", judge " + stage.judgeChange,
+      ...(mismatch ? ["grader differs on " + mismatch] : []),
+      ...(uncertain.length ? ["check " + uncertain.join(", ")] : []),
+    ].join(" · ");
+  };
+  const count = r.pairs.filter((p) => p.needsReview).length;
+  return [
+    "Tiered review · offline analysis · 0 additional calls · saved adoption: " +
+      r.savedDecision +
+      " (unchanged)",
+    r.firstModel +
+      " · " +
+      r.firstStatus +
+      " · " +
+      r.firstValidCalls +
+      "/" +
+      r.firstCallsRecorded +
+      " valid receipts including supplements",
+    count +
+      "/" +
+      r.pairs.length +
+      " pairs flagged · " +
+      (r.unassessed
+        ? "second pass blocked by missing orders or execution errors"
+        : r.sonnetCalls +
+          " Sonnet calls if escalated · " +
+          r.savedSonnetCalls +
+          " saved vs " +
+          2 * r.pairs.length +
+          " for all pairs"),
+    ...(r.secondPlanSha256
+      ? [
+          r.secondModel +
+            " · " +
+            r.secondStatus +
+            " · " +
+            r.secondValidCalls +
+            "/" +
+            r.secondCallsRecorded +
+            " valid saved receipts · selection based on Grok and saved grades only",
+        ]
+      : []),
+    ...r.pairs.flatMap((p) => [
+      p.taskId +
+        " trial " +
+        p.trial +
+        " · " +
+        p.outcome +
+        " · " +
+        (p.reasons.join(", ") || "no escalation"),
+      "  Grok: " + describe(p.first) + " · " + (p.first.receipts.join(", ") || "no receipts"),
+      ...(p.second
+        ? ["  Sonnet: " + describe(p.second) + " · " + p.second.receipts.join(", ")]
+        : []),
+      ...(p.remaining.length ? ["  Inspect: " + p.remaining.join(", ")] : []),
+    ]),
+    ...(count && !r.secondPlanSha256 && !r.unassessed
+      ? [
+          "Inspect flagged receipts manually or preview Sonnet separately:",
+          "skillfit judge <run-dir> <rubric.json> --review-from <first-dir> " +
+            (r.pairs.some((p) => p.first.receipts.some((f) => f.startsWith("supplement/")))
+              ? "--supplement <dir> "
+              : "") +
+            "--run-group <fresh> --max-calls " +
+            r.sonnetCalls +
+            " --dry-run",
+        ]
+      : []),
+    "Manual checks: " +
+      (r.pairs
+        .filter((p) => p.outcome === "manual")
+        .map((p) => p.taskId + "#" + p.trial)
+        .join(", ") || "none outstanding beyond pending pairs"),
+    "No changes to grades or adoption. Inspect code for disputed behavior.",
+  ].join("\n");
 }
 
 function judgeError(error: unknown, json: boolean) {

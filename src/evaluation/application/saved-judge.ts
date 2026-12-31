@@ -1,6 +1,6 @@
 import type { Executor } from "../../agents/contracts.js";
 import { resolveSavedJudge, executorProfile, prepareAgentSession } from "../../agents/execution.js";
-import { judgePair, type JudgeCallReceipt } from "../execution/judge.js";
+import { runJudgeOrders, type JudgeCallReceipt } from "../execution/judge.js";
 import { summarizeInvocationCosts } from "../measurement/invocation-costs.js";
 import type { SemanticOrder } from "../measurement/semantic-judge.js";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -11,12 +11,16 @@ import { assertEvaluationOutputLayout, physicalPath } from "../targets/output-la
 import { savedAnswers, planPair, reviewedPair } from "../records/saved-answers.js";
 import { validateCallBudget } from "../records/session.js";
 import { RUN_GROUP_PATTERN } from "./constants.js";
+import { FIRST_MODEL, SECOND_MODEL } from "../measurement/judge-triage.js";
+import { screenFirst } from "../records/tiered-judge.js";
 
 interface Options {
   run: string;
   rubric: string;
-  judgeAgent: string;
+  judgeAgent?: string;
   judgeModel?: string;
+  reviewFrom?: string;
+  supplement?: string;
   runsRoot?: string;
   runGroup: string;
   maxCalls: number;
@@ -26,7 +30,20 @@ interface Options {
 }
 
 export async function judgeSaved(options: Options) {
-  const { runGroup, judgeAgent, dryRun, planSha } = options;
+  const { runGroup, dryRun, planSha } = options;
+  const tiered = options.judgeAgent === undefined;
+  const supplement =
+    options.supplement === undefined
+      ? undefined
+      : resolve(text(options.supplement, "--supplement"));
+  const reviewFrom =
+    options.reviewFrom === undefined
+      ? undefined
+      : resolve(text(options.reviewFrom, "--review-from"));
+  if (supplement && !reviewFrom) throw new Error("--supplement requires --review-from.");
+  if ((reviewFrom && !tiered) || (tiered && options.judgeModel !== undefined))
+    throw new Error("Tiered review uses fixed judges. Omit the explicit judge options.");
+  const judgeAgent = options.judgeAgent ?? "cursor";
   if (!RUN_GROUP_PATTERN.test(runGroup)) throw new Error("Invalid judge run group.");
   if (dryRun ? planSha !== undefined : !planSha)
     throw new Error("Use --dry-run first, then confirm with --plan-sha.");
@@ -34,23 +51,33 @@ export async function judgeSaved(options: Options) {
   const outputDir = resolve(text(options.runsRoot ?? "runs", "--runs-root"), runGroup);
   const rubric = resolve(text(options.rubric, "rubric"));
   if (existsSync(outputDir)) throw new Error("Judge output already exists: " + outputDir);
+  const defaultModel = reviewFrom ? SECOND_MODEL : FIRST_MODEL;
   const { judge, executable } = resolveSavedJudge(
     text(judgeAgent, "--judge-agent"),
-    options.judgeModel,
+    tiered ? defaultModel : options.judgeModel,
     options.executor,
   );
   const profile = executorProfile(judge);
   assertEvaluationOutputLayout(outputDir, {
     benchDir: run,
-    targetDirs: [rubric],
+    targetDirs: [rubric, ...(reviewFrom ? [reviewFrom] : []), ...(supplement ? [supplement] : [])],
     profileDirs: [profile?.dir],
   });
-  const { source, pairs } = await savedAnswers(run, rubric);
+  const saved = await savedAnswers(run, rubric);
+  const { source } = saved;
+  const screen = reviewFrom ? screenFirst(saved, reviewFrom, supplement) : undefined;
+  if (screen?.first.unassessed)
+    throw new Error(
+      "Incomplete first pass. Inspect missing orders or execution errors manually before planning a second judge.",
+    );
+  const pairs = screen?.selected ?? saved.pairs;
+  if (!pairs.length) throw new Error("No disputed pairs. No Sonnet calls needed.");
   const plannedCalls = 2 * pairs.length;
   const maxCalls = validateCallBudget(plannedCalls, options.maxCalls);
   const data = {
     schemaVersion: 1,
     kind: "skillfit.saved-judge-plan",
+    ...(tiered ? { tier: screen?.binding ?? { protocol: 1, stage: "first" } } : {}),
     source,
     outputDir,
     physicalOutput: physicalPath(outputDir),
@@ -96,38 +123,43 @@ export async function judgeSaved(options: Options) {
   try {
     for (const [index, p] of pairs.entries()) {
       const orders: SemanticOrder[] = [];
-      await judgePair(judge, {
-        taskId: p.taskId,
-        trial: p.trial,
-        seed: plan.sha256 + ":" + p.taskId + ":" + p.trial,
-        taskPromptText: p.prompt,
-        rubricText: p.criteria,
-        baselineOutput: p.baselineOutput,
-        treatmentOutput: p.treatmentOutput,
-        semantic: {
-          structured: p.structured,
-          evidence: p.evidence,
-          onOrder: (order) => orders.push(order),
+      await runJudgeOrders(
+        judge,
+        {
+          taskId: p.taskId,
+          trial: p.trial,
+          seed: plan.sha256 + ":" + p.taskId + ":" + p.trial,
+          taskPromptText: p.prompt,
+          rubricText: p.criteria,
+          baselineOutput: p.baselineOutput,
+          treatmentOutput: p.treatmentOutput,
+          semantic: {
+            structured: p.structured,
+            evidence: p.evidence,
+            onOrder: (order) => orders.push(order),
+          },
+          beforeCall: () => {
+            if (receipts.length >= maxCalls) throw new Error("Judge ceiling reached");
+          },
+          onCall: (receipt) => {
+            receipts.push(receipt);
+            save("call-" + receipts.length + ".json", receipt);
+          },
         },
-        beforeCall: () => {
-          if (receipts.length >= maxCalls) throw new Error("Judge ceiling reached");
-        },
-        onCall: (receipt) => {
-          receipts.push(receipt);
-          save("call-" + receipts.length + ".json", receipt);
-        },
-      });
-      results.push(reviewedPair(plan.pairs[index]!, orders));
+        tiered,
+      );
+      if (orders.length === 2) results.push(reviewedPair(plan.pairs[index]!, orders));
     }
   } catch (error) {
     save("review.json", report("stopped"));
     throw error;
   }
-  const result = report("completed");
+  const result = report(results.length === pairs.length ? "completed" : "incomplete");
   save("review.json", result);
   return result;
 }
 
 export { readJudgeReport } from "../records/saved-judge-report.js";
+export { readTieredReport } from "../records/tiered-judge.js";
 export { readBlindReview } from "../records/blind-review.js";
 export { readReviewRounds } from "../records/review-rounds.js";

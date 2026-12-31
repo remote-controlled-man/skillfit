@@ -86,6 +86,14 @@ async function main(): Promise<void> {
   }
 
   const command = positionals[0];
+  if (values.supplement !== undefined && values["review-from"] === undefined && !values.tiered)
+    throw new Error("--supplement requires --review-from or report judge --tiered.");
+  if (values["review-from"] !== undefined && command !== "judge")
+    throw new Error("--review-from applies only to judge.");
+  if (values["second-judge"] !== undefined && !values.tiered)
+    throw new Error("--second-judge requires report judge --tiered.");
+  if (values.tiered && !(command === "report" && positionals[1] === "judge"))
+    throw new Error("--tiered applies only to report judge.");
   if (values.rounds !== undefined && !(command === "report" && positionals[1] === "judge"))
     throw new Error("--rounds applies only to report judge.");
   const commandHelp = command === undefined ? undefined : helpFor(command);

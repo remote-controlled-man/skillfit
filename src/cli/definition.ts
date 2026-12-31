@@ -135,6 +135,7 @@ const auth = `  skillfit auth login [--profile-path <dir>] [--dry-run | --yes]  
 const demo =
   "  skillfit demo                             Try a comparison with simulated answers (0 model calls)";
 const judgeReport =
+  "  skillfit report judge <run-dir> <rubric.json> <first-dir> --tiered [--second-judge <dir>] [--json]  Inspect disputed pairs offline\n" +
   "  skillfit report judge --rounds <rounds.json> [--json]  Explain repeated comparisons and prioritize review offline\n" +
   "  skillfit report judge <run-dir> <rubric.json> <judge-dir> [--json]  Compare saved grades and both judge orders offline\n" +
   "  skillfit report review <run-dir> <rubric.json> <index.json> <notes.md> [--json]  Audit transcribed blind reviews offline";
@@ -178,7 +179,9 @@ const COMMAND_HELP: Record<string, string> = {
   judge: page(
     savedJudge + "\n" + judgeReport,
     [
-      "  --judge-agent <id>  cursor | claude-code | codex | kimi-code",
+      "  --review-from <dir> Preview Sonnet for disputed Grok pairs only, with a separate call ceiling",
+      "  --supplement <dir>  Audit two original orders for one unstarted pair in a stopped screen",
+      "  --judge-agent <id>  Explicit single judge: cursor | claude-code | codex | kimi-code",
       "  --judge-model <id>  Required for cursor only. Pick a fixed ID from cursor-agent models.",
       runsRoot,
       runGroup,
@@ -187,7 +190,7 @@ const COMMAND_HELP: Record<string, string> = {
       planSha,
       json,
     ].join("\n"),
-    "\n\nRequires --judge-agent, --run-group and --max-calls. Preview with --dry-run before confirming --plan-sha. Each pair costs two anonymous judge calls. No primary reruns or adoption changes.",
+    "\n\nDefault: Cursor grok-4.7-medium, two anonymous orders per pair. Review manually or opt into claude-sonnet-5-6-high with --review-from. Each stage needs --run-group, --max-calls and its own --dry-run before --plan-sha. No primary reruns or adoption changes.",
   ),
   auth: page(
     auth,
@@ -372,6 +375,10 @@ export const CLI_OPTIONS = {
   "judge-agent": { type: "string" },
   "judge-model": { type: "string" },
   rounds: { type: "string" },
+  tiered: { type: "boolean" },
+  "review-from": { type: "string" },
+  "second-judge": { type: "string" },
+  supplement: { type: "string" },
   mode: { type: "string" },
   goal: { type: "string" },
   "baseline-skill": { type: "string" },

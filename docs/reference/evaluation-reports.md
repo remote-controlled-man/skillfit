@@ -17,7 +17,7 @@ Use `--runs-root` to choose the output parent and `--json` for the machine plan.
 The preview audits the source and checks CLI availability offline. It creates
 no output, runs no verifier and does not check login. A blocked plan cannot run.
 
-For saved answers, use `--judge-agent cursor --judge-model <id>` with an explicit
+For a single Cursor judge, use `--judge-agent cursor --judge-model <id>` with an explicit
 ID from `cursor-agent models`. Check `cursor-agent status` and the account's
 [usage and billing](https://cursor.com/dashboard/billing) separately. The default
 `auto` selection is rejected. Changing the model or resolved CLI path requires
@@ -60,7 +60,7 @@ Different agent names alone cannot establish different serving models.
 Only after spending approval, replace `--dry-run` with `--plan-sha <preview-sha>`.
 Each saved pair uses two judge calls in opposite orders and zero new primary calls.
 The ceiling counts invocations, not tokens or money. Failed attempts consume
-budget. Invalid responses stop the batch without retries. Keep the private
+budget. With an explicit judge, invalid responses stop the batch without retries. Keep the private
 `plan.json`, `call-N.json` receipts and `review.json` outside the source run.
 Receipts include prompt text and the local answer mapping.
 
@@ -78,6 +78,59 @@ quotes or references require review. Explanations can vary and remain available
 in both orders. Missing context, disputes and mismatched citations warrant inspection.
 This advisory record has no effect on the original pass counts, statistics or
 adoption policy. Regular `report eval --replay` stays offline.
+
+### Which pairs need a second opinion?
+
+In this checkout, omitting both judge options defaults to a Cursor
+`grok-4.7-medium` screen. This only applies to saved answers. Ordinary
+`eval` still has no judge by default. For example, for eight pairs:
+
+```sh
+skillfit judge ./original ./rubric.json --run-group screen --max-calls 16 --dry-run
+```
+
+Check the recipients, account limits and evidence before confirming a stage
+with its exact plan SHA. The first stage runs both anonymous orders, then
+prints a review queue. It never starts a second judge. Reopen that queue
+offline with `skillfit report judge ./original ./rubric.json ./runs/screen --tiered`.
+Use the listed trial and receipt filenames for manual checks. The receipts
+contain private answers. Check disputed behavior against the supplied code
+and reproduce counterexamples locally where possible.
+
+The queue flags order flips, unresolved targets or decisions, unsupported
+blockers, missing evidence, conflicting directions, disputed score or check
+regressions, and unstable or lost findings. An equal grade on both sides
+can hide a target regression. A shared disagreement with the grader, a
+local caveat or a change in wording alone does not trigger another judge.
+JSON shows both arms, evidence limitations and the reason for each route.
+
+For optional Cursor `claude-sonnet-5-6-high` review, use the reported call
+count as a new ceiling. For example, five disputed pairs need ten calls:
+
+```sh
+skillfit judge ./original ./rubric.json --review-from ./runs/screen --run-group second --max-calls 10 --dry-run
+```
+
+This plan binds the first-pass receipts and selects whole task/trial pairs
+before reading any second opinions. Each selected pair gets the original
+anonymous inputs twice, without the first judge's conclusions. A fresh
+confirmation is required. Inspect the result with
+`skillfit report judge ./original ./rubric.json ./runs/screen --tiered --second-judge ./runs/second`.
+You can supply a previously completed full Sonnet run instead to estimate
+avoided calls against the same answers and rubric. These are hypothetical
+savings, never a refund. A second opinion can corroborate a version difference.
+Invalid votes, conflicting conclusions and unresolved evidence stay on the
+manual checklist. No grade, saved decision or adoption rule changes.
+
+Tiered runs retain invalid replies and finish the remaining planned orders,
+without retries. A pair with an invalid reply gets no double-order conclusion
+and the stage is marked `incomplete`. Execution or cancellation errors still
+stop the batch. Ordinary reports still require completed runs. For a stopped
+screen with one separately recorded, previously unstarted pair, add
+`--supplement <dir>` to the tiered report and second-stage preview. The two
+files `call-1.json` and `call-2.json` must match the original plan, model,
+task, trial, prompts, order and scores. They cannot replace a failed order.
+Unstarted trials and execution failures block second-stage execution.
 
 ### Where do the grader and judge disagree?
 

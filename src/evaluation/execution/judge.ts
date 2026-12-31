@@ -51,26 +51,43 @@ export function buildJudgePrompt(
   return buildProtocolPrompt(taskPromptText, rubricText, answerA, answerB, nonce);
 }
 
-export async function judgePair(
-  judge: Executor,
-  args: {
-    taskPromptText: string;
-    rubricText?: string | null;
-    baselineOutput: string;
-    treatmentOutput: string;
-    seed: string;
-    taskId?: string;
-    trial?: number;
-    clock?: ExecutionClock;
-    beforeCall?: (callIndex: 1 | 2) => ExecutorRunOptions | void;
-    onCall?: (receipt: JudgeCallReceipt) => void;
-    semantic?: {
-      structured: boolean;
-      evidence: Excerpt[];
-      onOrder: (order: SemanticOrder) => void;
-    };
-  },
-): Promise<JudgeResult> {
+interface JudgePairArgs {
+  taskPromptText: string;
+  rubricText?: string | null;
+  baselineOutput: string;
+  treatmentOutput: string;
+  seed: string;
+  taskId?: string;
+  trial?: number;
+  clock?: ExecutionClock;
+  beforeCall?: (callIndex: 1 | 2) => ExecutorRunOptions | void;
+  onCall?: (receipt: JudgeCallReceipt) => void;
+  semantic?: {
+    structured: boolean;
+    evidence: Excerpt[];
+    onOrder: (order: SemanticOrder) => void;
+  };
+}
+
+export async function judgePair(judge: Executor, args: JudgePairArgs): Promise<JudgeResult> {
+  const calls = await runJudgeOrders(judge, args, false);
+  const [forward, reverse] = calls;
+  if (!forward?.scores || !reverse?.scores) throw new Error("Both judge scores required.");
+  const winner = (call: JudgeCallReceipt) =>
+    Math.sign(call.scores!.baseline - call.scores!.treatment);
+  return {
+    baselineScore: (forward.scores.baseline + reverse.scores.baseline) / 2,
+    treatmentScore: (forward.scores.treatment + reverse.scores.treatment) / 2,
+    consistent: winner(forward) === winner(reverse),
+    firstCondition: forward.firstCondition,
+    raw: forward.output + "\n--- reverse order ---\n" + reverse.output,
+    calls,
+  };
+}
+
+// Only the tiered path may quarantine a malformed semantic reply and continue
+// with the next planned order. Executor, guard and cancellation errors still stop.
+export async function runJudgeOrders(judge: Executor, args: JudgePairArgs, retainInvalid: boolean) {
   const [first, second] = judgeOrder(args.seed);
   // A CLI judge has file tools, so its working directory is part of what it can see. Running it in
   // the task directory would expose both arms' _output.md and their _result.json — which names the
@@ -138,9 +155,11 @@ export async function judgePair(
         }
         const finishedWall = clock.wallNow(),
           durationSeconds = Math.round(clock.monotonicNow() - startedMono) / 1000;
-        if (!error) {
+        let invalidReply = false;
+        if (error === null) {
           try {
             if (args.semantic) {
+              invalidReply = true;
               const order = semanticOrder(
                 output,
                 answerA,
@@ -149,6 +168,7 @@ export async function judgePair(
                 firstCondition,
                 args.semantic.structured,
               );
+              invalidReply = false;
               args.semantic.onOrder(order);
               scores = {
                 baseline: semanticScore(order.baseline),
@@ -200,25 +220,14 @@ export async function judgePair(
         // Persist before propagating a parse/execution error, cancellation or budget stop.
         args.onCall?.(receipt);
         throwIfEvaluationInterrupted();
-        if (error) throw new Error(error);
-        return { ...scores!, raw: output };
+        if (error !== null && !(retainInvalid && invalidReply)) throw new Error(error);
       } finally {
         rmSync(judgeDir, { recursive: true, force: true });
       }
     };
-    const forward = await call(first, 1);
-    const reverse = await call(second, 2);
-    const winner = (scores: { baseline: number; treatment: number }): number =>
-      Math.sign(scores.baseline - scores.treatment);
-    const consistent = winner(forward) === winner(reverse);
-    return {
-      baselineScore: (forward.baseline + reverse.baseline) / 2,
-      treatmentScore: (forward.treatment + reverse.treatment) / 2,
-      consistent,
-      firstCondition: first,
-      raw: `${forward.raw}\n--- reverse order ---\n${reverse.raw}`,
-      calls,
-    };
+    await call(first, 1);
+    await call(second, 2);
+    return calls;
   } catch (error) {
     throw new JudgePairFailure((error as Error).message, calls, error);
   }
