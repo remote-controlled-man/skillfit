@@ -16,9 +16,9 @@ import {
   reviewSignals,
 } from "../measurement/review-explanation.js";
 
-export async function readJudgeReport(run: string, rubric: string, dir: string) {
+export function judgeReader(dir: string) {
   // Only open explicit inputs. A directory recorded by another host is never a read instruction.
-  const read = (name: string) => {
+  return (name: string) => {
     const path = join(dir, name);
     try {
       if (lstatSync(path).isFile()) return record(readComponentJson(path).value, name);
@@ -27,6 +27,10 @@ export async function readJudgeReport(run: string, rubric: string, dir: string) 
     }
     throw new Error("Missing or invalid judge file: " + name);
   };
+}
+
+export function judgeBundle(dir: string) {
+  const read = judgeReader(dir);
   const result = read("review.json");
   const plan = read("plan.json");
   const { sha256, ...data } = plan;
@@ -41,6 +45,11 @@ export async function readJudgeReport(run: string, rubric: string, dir: string) 
     plan.advisoryOnly !== true
   )
     throw new Error("Judge plan mismatch. Check plan.json and review.json.");
+  return { read, result, plan, sha256 };
+}
+
+export async function readJudgeReport(run: string, rubric: string, dir: string) {
+  const { read, result, plan, sha256 } = judgeBundle(dir);
   if (result.status !== "completed")
     throw new Error("Completed judge run required. Both orders must be present.");
   const { manifest, audit, pairs, source, comparisonIdentity } = await savedAnswers(

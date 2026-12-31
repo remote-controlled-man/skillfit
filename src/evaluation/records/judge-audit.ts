@@ -93,7 +93,7 @@ export function judgeCallReceipt(value: unknown): JudgeCallReceipt {
 }
 
 // Rebuild the exact prompt and arm assignment instead of trusting the labels in review.json.
-export function savedJudgeOrder(
+export function inspectJudgeOrder(
   value: unknown,
   pair: SavedPair,
   planSha: string,
@@ -104,7 +104,7 @@ export function savedJudgeOrder(
   const call = readCall(value);
   const seed = planSha + ":" + pair.taskId + ":" + pair.trial;
   const first = judgeOrder(seed)[index]!;
-  assert.equal(call.passed, true);
+
   assert.equal(call.taskId, pair.taskId);
   assert.equal(call.trial, pair.trial);
   assert.equal(call.callIndex, index + 1);
@@ -124,17 +124,43 @@ export function savedJudgeOrder(
       structured: pair.structured,
     }),
   );
-  const order = semanticOrder(
-    call.output,
-    a,
-    b,
-    pair.evidence.map((e) => e.id),
-    first,
-    pair.structured,
-  );
+  const parse = () =>
+    semanticOrder(
+      call.output,
+      a,
+      b,
+      pair.evidence.map((e) => e.id),
+      first,
+      pair.structured,
+    );
+  if (!call.passed) {
+    // A recorded failure is never a vote. Distinguish a reproducible response
+    // validation error from an executor interruption without exposing the text.
+    if (call.executorInvoked && !call.budgetStop) {
+      try {
+        parse();
+      } catch (error) {
+        if (error instanceof Error && error.message === call.error)
+          return {
+            issue:
+              call.error === "Judge quote missing from the corresponding answer."
+                ? "invalid-quote"
+                : "invalid-response",
+          } as const;
+      }
+    }
+    return { issue: "execution-error" } as const;
+  }
+  const order = parse();
   assert.deepEqual(call.scores, {
     baseline: semanticScore(order.baseline),
     treatment: semanticScore(order.treatment),
   });
-  return order;
+  return { order };
+}
+
+export function savedJudgeOrder(...args: Parameters<typeof inspectJudgeOrder>) {
+  const result = inspectJudgeOrder(...args);
+  assert.ok(result.order);
+  return result.order;
 }
