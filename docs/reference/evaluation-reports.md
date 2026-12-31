@@ -81,7 +81,7 @@ adoption policy. Regular `report eval --replay` stays offline.
 
 ### Which pairs need a second opinion?
 
-In this checkout, omitting both judge options defaults to a Cursor
+Starting in 0.24.0, omitting both judge options defaults to a Cursor
 `grok-4.7-medium` screen. This only applies to saved answers. Ordinary
 `eval` still has no judge by default. For example, for eight pairs:
 

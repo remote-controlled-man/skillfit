@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.24.0 — Review disputed answers in a second pass
+
+- Preview a saved-answer review with `skillfit judge`. Omitting both judge
+  options selects Cursor Grok 4.7 Medium in both anonymous orders. Ordinary
+  evaluations still run without a judge by default.
+- Open `skillfit report judge --tiered` offline to see disputed pairs, the
+  evidence to check and the estimated number of second-pass calls.
+- Review those pairs manually or preview a separate Sonnet 5.6 High pass
+  with `skillfit judge --review-from <first-dir>`. It needs its own call
+  limit and confirmation. Saved grades and adoption decisions stay intact.
+
 ## 0.23.0 — Explain score gains and prioritize manual review
 
 - Check citations in answer summaries and individual findings against the

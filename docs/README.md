@@ -32,12 +32,12 @@
 
 ## Choose your build
 
-Use Node.js 22 or later. The examples here target [skillfit 0.23.0 on npm](https://www.npmjs.com/package/skillfit).
-Run `npx skillfit@0.23.0 --help` to see the commands available in that package.
+Use Node.js 22 or later. The examples here target [skillfit 0.24.0 on npm](https://www.npmjs.com/package/skillfit).
+Run `npx skillfit@0.24.0 --help` to see the commands available in that package.
 
 Source guides use `npm run build` and `node dist/cli.js`. The standalone driver and
-the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/65614d9269f43c66d2b7501f65f56da35c5718a9).
-The snapshot reports 0.22.0 and includes the structured judge and offline review reports added before the 0.23.0 release.
+the README source example pin the same [reviewed snapshot](https://github.com/remote-controlled-man/skillfit/tree/d0a4ba26759b32f83288b20e5bb8efa4eb643df2).
+The snapshot reports 0.23.0 and includes the [tiered review workflow](reference/evaluation-reports.md#which-pairs-need-a-second-opinion) added before the 0.24.0 release.
 
 For an older release, use its matching documentation, such as the
 [0.13.1 guide](https://github.com/remote-controlled-man/skillfit/tree/4eaefde80f7e8a6b1e01939d3bd8a8b6418b75d6/docs)
