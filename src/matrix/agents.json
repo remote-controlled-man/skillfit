@@ -1,7 +1,7 @@
 {
   "$schema": "./agents.schema.json",
   "schemaVersion": 1,
-  "verifiedAt": "2026-12-29T12:05:00Z",
+  "verifiedAt": "2026-12-31T02:08:52Z",
   "savedJudges": [
     {
       "id": "cursor",
@@ -80,7 +80,7 @@
           "triggerToolName": "Skill",
           "modelIdentitySurface": "claude-assistant",
           "wireShape": "content-blocks",
-          "docs": "https://code.claude.com/docs/en/cli-reference"
+          "docs": "https://code.claude.com/docs/en/headless#stream-responses"
         },
         "docs": "https://code.claude.com/docs/en/headless"
       },
