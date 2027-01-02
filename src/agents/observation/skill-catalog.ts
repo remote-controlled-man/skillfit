@@ -30,7 +30,13 @@ function binding(request: CatalogRequest) {
   );
 }
 
-const slash = (path: string) => path.replaceAll("\\", "/").replace(/\/$/, "");
+const slash = (path: string) => {
+  const normalized = path.replaceAll("\\", "/");
+  return normalized.replace(/\/+$/, "") || (normalized.startsWith("/") ? "/" : "");
+};
+const dirPrefix = (dir: string) => (dir === "/" ? "/" : dir + "/");
+const isWindowsDrive = (path: string) => /^[A-Za-z]:(?:\/|$)/.test(path);
+const pathKey = (path: string) => (isWindowsDrive(path) ? path.toLowerCase() : path);
 
 /** Only the opening developer message describes what was offered to this turn. */
 export function codexCatalog(
@@ -38,14 +44,15 @@ export function codexCatalog(
   id: string,
   request: CatalogRequest,
 ): SkillCatalog | undefined {
-  const dirs = [slash(request.workdir), slash(request.alias)];
+  const dirs = [request.workdir, request.alias].filter(Boolean).map((dir) => pathKey(slash(dir)));
+  if (!dirs.length) return;
   const meta = JSON.parse(lines[0]!);
   const at = Date.parse(meta.timestamp);
   if (
     meta.type !== "session_meta" ||
     meta.payload?.id !== id ||
     typeof meta.payload.cwd !== "string" ||
-    !dirs.includes(slash(meta.payload.cwd)) ||
+    !dirs.includes(pathKey(slash(meta.payload.cwd))) ||
     !(at >= request.startedAtMs && at <= request.finishedAtMs)
   )
     return;
@@ -96,20 +103,25 @@ function parseCatalog(text: string, line: number, dirs: string[], request: Catal
     if (!match) return;
     const root = roots.get(match[3]!);
     if (!root) return;
-    const path = root + "/" + slash(match[4]!);
+    const path = dirPrefix(root) + slash(match[4]!);
     if (!/^(?:[A-Za-z]:)?\//.test(path) || /\/\.{1,2}\//.test(path)) return;
-    const workspace = dirs.find((dir) => path.startsWith(dir + "/"));
-    const relative = workspace && path.slice(workspace.length + 1);
-    if (relative === registered && match[1] === request.skillName) {
+    const windows = isWindowsDrive(path);
+    const key = windows ? path.toLowerCase() : path;
+    const workspace = dirs.find((dir) => key.startsWith(dirPrefix(dir)));
+    const relative = workspace !== undefined ? key.slice(dirPrefix(workspace).length) : undefined;
+    if (
+      relative === (windows ? registered.toLowerCase() : registered) &&
+      match[1] === request.skillName
+    ) {
       if (target) return;
       target = true;
       continue;
     }
     if (match[1] === request.skillName) sameNameElsewhere = true;
     // Resolve aliases first. Version and marketplace are part of the plugin identity.
-    const plugin = /\/plugins\/cache\/([^/]+\/[^/]+\/[^/]+)\/skills\//.exec(path);
+    const plugin = /\/plugins\/cache\/([^/]+\/[^/]+\/[^/]+)\/skills\//.exec(key);
     if (plugin) pluginSources.add(sha256Text(plugin[1]!));
-    const identity = sha256Text(JSON.stringify([match[1], relative ?? path]));
+    const identity = sha256Text(JSON.stringify([match[1], relative ?? key]));
     if (otherSkills.has(identity)) return;
     otherSkills.set(identity, sha256Text(match[2]!));
   }
